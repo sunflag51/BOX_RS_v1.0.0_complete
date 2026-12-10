@@ -14,9 +14,10 @@ from bs4 import BeautifulSoup
 import pandas_market_calendars as mcal
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
+from price_data import acquire
 from engine import clean, analyze, indicators, backtest, market_state, aligned_return, weekly, WINDOWS
 
-VERSION='1.0.0'
+VERSION='1.0.1'
 BASE=Path(__file__).parent
 JP_NAMES=['食品','エネルギー資源','建設・資材','素材・化学','医薬品','自動車・輸送機','鉄鋼・非鉄','機械','電機・精密','情報通信・サービスその他','電力・ガス','運輸・物流','商社・卸売','小売','銀行','金融（除く銀行）','不動産']
 JP={f'{1617+i}.T':n for i,n in enumerate(JP_NAMES)}
@@ -50,23 +51,6 @@ def jpx_list(upload=None):
     if f.empty: raise ValueError('JPX業種分類の読み取り失敗')
     return f[['ticker','name','sector','size']].drop_duplicates('ticker'),str(f['日付'].iloc[0]) if '日付' in f else '不明'
 
-@st.cache_data(ttl=1800,show_spinner=False)
-def download(tickers,start,end):
-    ans={}; fail={}
-    for i in range(0,len(tickers),30):
-        group=tickers[i:i+30]
-        try:
-            raw=yf.download(group,start=str(start),end=str(end),auto_adjust=True,repair=True,progress=False,threads=4,group_by='ticker',timeout=20)
-            for t in group:
-                try:
-                    x=raw[t] if isinstance(raw.columns,pd.MultiIndex) else raw
-                    ans[t]=clean(x)
-                    if ans[t].empty: raise ValueError('有効価格なし')
-                except Exception as e: fail[t]=str(e); ans.pop(t,None)
-        except Exception as e:
-            for t in group: fail[t]=str(e)
-    return ans,fail
-
 def csv_bytes(x): return x.to_csv(index=False).encode('utf-8-sig')
 
 def zip_data(files):
@@ -91,8 +75,8 @@ def chart(d,a):
     for r in range(1,5): fig.update_xaxes(rangebreaks=[dict(bounds=['sat','mon'])],row=r,col=1)
     return fig
 
-st.set_page_config(page_title='BOX & RS v1.0.0',layout='wide')
-st.title('BOX & RS v1.0.0')
+st.set_page_config(page_title='BOX & RS v1.0.1',layout='wide')
+st.title('BOX & RS v1.0.1')
 st.caption('強者押し目・ボックス売買総合研究版｜独立版｜自動発注なし')
 st.info('形が良い銘柄と、今すぐ反発条件が揃った銘柄は別です。上限接近・下限割れ・比較不足は明示します。')
 region=st.radio('市場',['日本株','米国株'],horizontal=True)
@@ -129,35 +113,57 @@ with st.expander('詳細設定',expanded=False):
     min_rr=st.slider('最低利益／損失比',1.,4.,2.,.25)
     strict=st.checkbox('セクター自身も市場より強いことを必須にする',False)
     liquidity=st.number_input('最低20日平均売買代金（円／ドル）',min_value=0,value=100000000 if japan else 1000000,step=1000000 if japan else 100000)
+    stock_retries=st.slider('取得失敗した個別株の再取得上限',0,20,8)
     top=st.slider('ランキング表示数',20,100,20,10)
     bt_start=st.date_input('バックテスト開始',max(asof-timedelta(days=45),asof-timedelta(days=365)),max_value=asof)
     cost=st.number_input('片道コスト（bp）',0,200,10); hold=st.slider('最大保有営業日',3,20,10)
 if not windows: st.warning('期間を1つ以上選択'); st.stop()
 st.write(f'候補元：{source}｜対象 {len(base)} 銘柄')
 st.caption('過去日付に現時点の構成銘柄を使う場合、生存者バイアスがあります。ETF実保有一覧ではありません。')
-key=(region,str(asof),mode,source,tuple(base.ticker),tuple(base.sector),windows,min_rr,strict,liquidity)
+key=(region,str(asof),mode,source,tuple(base.ticker),tuple(base.sector),windows,min_rr,strict,liquidity,stock_retries)
 if st.button('市場・セクター・個別株を一括分析',type='primary'):
+    st.session_state.pop('result',None)
+    st.session_state.pop('bt',None)
+    st.session_state.pop('price_failure',None)
     with st.spinner('価格取得・判定中'):
-        tickers=list(dict.fromkeys([benchmark,*sectors,*base.ticker])); data,fail=download(tickers,asof-timedelta(days=900),asof+timedelta(days=1))
-        # Require exact scheduled date, exclude stale prices rather than forward-filling.
-        for t in list(data):
-            if data[t].index[-1]!=expected: fail[t]='最新確定日不一致'; del data[t]
+        progress=st.empty()
+        data,fail,diagnostics=acquire(yf,benchmark,list(sectors),list(base.ticker),asof-timedelta(days=900),asof+timedelta(days=1),expected,sessions,stock_retries,progress.write)
+        progress.empty()
         m=data.get(benchmark)
-        if m is None or len(m)<64: st.error('市場ETF取得失敗。比較不能のため中止。'); st.stop()
-        rows=[]; details={}
-        for rec in base.itertuples(index=False):
-            try:
-                d=data[rec.ticker]
-                if (d.Close*d.Volume).tail(20).mean()<liquidity: raise ValueError('流動性基準未満')
-                if rec.sector not in data: raise ValueError('業種ETF比較不足')
-                a,allb=analyze(d,m,data[rec.sector],windows,min_rr,sessions,strict)
-                rows.append(dict(ticker=rec.ticker,name=rec.name,sector=rec.sector,**a)); details[rec.ticker]=allb
-            except Exception as e: fail[rec.ticker]=str(e)
-        table=pd.DataFrame(rows)
-        if not table.empty: table=table.sort_values(['signal','valid','score'],ascending=False).reset_index(drop=True); table.insert(0,'rank',range(1,len(table)+1))
-        st.session_state['result']=(key,data,fail,table,details)
+        if m is None:
+            st.session_state['price_failure']=(key,diagnostics)
+        else:
+            st.session_state['price_diagnostics']=diagnostics
+            rows=[]; details={}
+            for rec in base.itertuples(index=False):
+                if rec.ticker not in data:
+                    fail.setdefault(rec.ticker,'価格未取得')
+                    continue
+                try:
+                    d=data[rec.ticker]
+                    if (d.Close*d.Volume).tail(20).mean()<liquidity: raise ValueError('流動性基準未満')
+                    if rec.sector not in data: raise ValueError('業種ETF比較不足')
+                    a,allb=analyze(d,m,data[rec.sector],windows,min_rr,sessions,strict)
+                    rows.append(dict(ticker=rec.ticker,name=rec.name,sector=rec.sector,**a)); details[rec.ticker]=allb
+                except Exception as e: fail[rec.ticker]=str(e)
+            table=pd.DataFrame(rows)
+            if not table.empty: table=table.sort_values(['signal','valid','score'],ascending=False).reset_index(drop=True); table.insert(0,'rank',range(1,len(table)+1))
+            st.session_state['result']=(key,data,fail,table,details)
+if 'price_failure' in st.session_state and st.session_state['price_failure'][0]==key:
+    log=pd.DataFrame(st.session_state['price_failure'][1])
+    st.error(f'市場ETF {benchmark} の有効なデータが取得できません。RSを誤計算しないため分析を中止しました。')
+    st.write(f'予定最新確定日：{expected.date()}｜yfinance {yf.__version__}')
+    st.dataframe(log,hide_index=True,use_container_width=True)
+    st.text_area('取得エラー相談用コピー',f'BOX & RS {VERSION} / {region} / 期待日 {expected.date()} / yfinance {yf.__version__}\n'+log.to_csv(index=False),height=200)
+    st.download_button('取得診断CSVを保存',csv_bytes(log),'price_diagnostics.csv',mime='text/csv')
+    st.info('一時的な取得失敗なら上の一括分析ボタンを再度押してください。日付不一致の場合は取引日を確認してください。失敗データはキャッシュしていません。')
+    st.stop()
 if 'result' not in st.session_state or st.session_state['result'][0]!=key: st.stop()
 _,data,fail,table,details=st.session_state['result']; m=data[benchmark]
+with st.expander('株価取得診断（取得方法・失敗理由）'):
+    diag=pd.DataFrame(st.session_state.get('price_diagnostics',[]))
+    st.dataframe(diag,hide_index=True,use_container_width=True)
+    st.download_button('取得診断CSV',csv_bytes(diag),'price_diagnostics.csv')
 st.header('1. 市場と全セクター')
 state=market_state(m,sessions); st.subheader(state)
 st.caption('週足の30週線などによる簡易分類。セリングクライマックスの確定・第1/3の厳密識別ではありません。')
@@ -210,7 +216,7 @@ if 'bt' in st.session_state and st.session_state['bt'][0]==btkey:
     if openpos: st.write('未決済ポジション（確定利益に含めない）',openpos)
 st.header('5. 全データ出力')
 errors=pd.DataFrame(list(fail.items()),columns=['ticker','理由']); st.dataframe(errors,hide_index=True)
-files={'ranking.csv':csv_bytes(table),'sectors.csv':csv_bytes(sect),'failures.csv':csv_bytes(errors),'selected_box_windows.csv':csv_bytes(pd.DataFrame(details[t])),'summary.txt':f'BOX & RS {VERSION}\n{region} {expected.date()}\n{source}\n{state}\n{a["name"]}\n'+pd.Series(a).to_string()}
+files={'price_diagnostics.csv':csv_bytes(diag),'ranking.csv':csv_bytes(table),'sectors.csv':csv_bytes(sect),'failures.csv':csv_bytes(errors),'selected_box_windows.csv':csv_bytes(pd.DataFrame(details[t])),'summary.txt':f'BOX & RS {VERSION}\n{region} {expected.date()}\n{source}\n{state}\n{a["name"]}\n'+pd.Series(a).to_string()}
 if trades is not None: files['trades.csv']=csv_bytes(trades)
 if weekly_result is not None: files['weekly.csv']=csv_bytes(weekly_result)
 st.download_button('全結果ZIP（相談・保存用）',zip_data(files),f'box_rs_{region}_{expected.date()}.zip',mime='application/zip')

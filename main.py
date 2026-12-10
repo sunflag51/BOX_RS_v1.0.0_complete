@@ -14,12 +14,12 @@ from bs4 import BeautifulSoup
 import pandas_market_calendars as mcal
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
-from price_data import acquire
+from price_data import acquire, failure_guidance
 from scan import scan
 from copy_ui import consultation
 from engine import clean, analyze, indicators, backtest, market_state, aligned_return, weekly, WINDOWS
 
-VERSION='1.0.2'
+VERSION='1.0.3'
 BASE=Path(__file__).parent
 JP_NAMES=['食品','エネルギー資源','建設・資材','素材・化学','医薬品','自動車・輸送機','鉄鋼・非鉄','機械','電機・精密','情報通信・サービスその他','電力・ガス','運輸・物流','商社・卸売','小売','銀行','金融（除く銀行）','不動産']
 JP={f'{1617+i}.T':n for i,n in enumerate(JP_NAMES)}
@@ -77,8 +77,8 @@ def chart(d,a):
     for r in range(1,5): fig.update_xaxes(rangebreaks=[dict(bounds=['sat','mon'])],row=r,col=1)
     return fig
 
-st.set_page_config(page_title='BOX & RS v1.0.2',layout='wide')
-st.title('BOX & RS v1.0.2')
+st.set_page_config(page_title='BOX & RS v1.0.3',layout='wide')
+st.title('BOX & RS v1.0.3')
 st.caption('強者押し目・ボックス売買総合研究版｜独立版｜自動発注なし')
 st.info('形が良い銘柄と、今すぐ反発条件が揃った銘柄は別です。上限接近・下限割れ・比較不足は明示します。')
 region=st.radio('市場',['日本株','米国株'],horizontal=True)
@@ -149,7 +149,14 @@ if 'price_failure' in st.session_state and st.session_state['price_failure'][0]=
     st.dataframe(log,hide_index=True,use_container_width=True)
     consultation(st,'取得エラー相談用コピー',f'【BOX & RS {VERSION} 取得エラー相談】\n{region} / 期待日 {expected.date()} / yfinance {yf.__version__} / pandas {pd.__version__} / 個別取得 {individual_only}\n'+log.to_csv(index=False))
     st.download_button('取得診断CSVを保存',csv_bytes(log),'price_diagnostics.csv',mime='text/csv')
-    st.info('一時的な取得失敗なら上の一括分析ボタンを再度押してください。日付不一致の場合は取引日を確認してください。失敗データはキャッシュしていません。')
+    advice=failure_guidance(st.session_state['price_failure'][1],benchmark,expected,sessions)
+    if advice['sklearn_missing']:
+        st.warning('株価修復用の scikit-learn が不足しています。v1.0.3 の requirements.txt を含め全ファイルを更新し、Streamlit の再構築・再起動を確認してください。')
+    if advice['last_observed']:
+        st.warning(f"予定日は {expected.date()} ですが、受信した最終日は {advice['last_observed']} です。配信遅延などの可能性があります。旧日の価格を最新として採用していません。")
+        st.info(f"最新日を再取得する場合は上の一括分析ボタンを押してください。過去日で研究する場合だけ、基準日を {advice['last_observed']} に手動変更して再分析してください（全銘柄を再検査します）。")
+    else:
+        st.info('一時的な取得失敗なら上の一括分析ボタンを再度押してください。失敗データはキャッシュしていません。')
     st.stop()
 if 'result' not in st.session_state or st.session_state['result'][0]!=key: st.stop()
 _,data,fail,table,details,scan_notes=st.session_state['result']; m=data[benchmark]

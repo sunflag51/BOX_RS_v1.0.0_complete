@@ -53,40 +53,50 @@ def individual(yf,ticker,start,end,expected,sessions,log):
     return None
 
 
-def acquire(yf,benchmark,sectors,tickers,start,end,expected,sessions,stock_retries=8,progress=None):
+def acquire(yf,benchmark,sectors,tickers,start,end,expected,sessions,stock_retries=8,progress=None,individual_only=False):
     data={}; fail={}; log=[]
     def notify(msg):
         if progress: progress(msg)
-    notify(f'市場ETF {benchmark} を個別取得中')
-    m=individual(yf,benchmark,start,end,expected,sessions,log)
-    if m is None:
-        fail[benchmark]=log[-1]['詳細']; return data,fail,log
-    data[benchmark]=m
-    others=list(dict.fromkeys([*sectors,*tickers])); others=[t for t in others if t!=benchmark]
-    opts=dict(start=str(start),end=str(end),interval='1d',auto_adjust=True,repair=True,progress=False,threads=2,group_by='ticker',ignore_tz=True,timeout=15)
-    for i in range(0,len(others),15):
-        group=others[i:i+15]; notify(f'業種・個別株を取得中 {i+1}〜{i+len(group)} / {len(others)}')
+    def limited(msg):
+        msg=str(msg).lower()
+        return 'ratelimit' in msg or 'too many requests' in msg or '429' in msg
+    def one(t):
+        notify(f'{t} を個別取得中')
+        d=individual(yf,t,start,end,expected,sessions,log)
+        if d is not None: data[t]=d; fail.pop(t,None); return True
+        fail[t]=log[-1]['詳細']; return False
+    one(benchmark)
+    if benchmark not in data: return data,fail,log
+    # Fetch requested stocks before the full sector list, so benchmark success
+    # followed by many sector calls does not exhaust the stock request budget.
+    others=list(dict.fromkeys([*tickers,*sectors])); others=[t for t in others if t!=benchmark]
+    def stop_remaining():
+        for t in others:
+            if t not in data and t not in fail:
+                fail[t]='配信元の取得制限のため未取得'
+                log.append(dict(ticker=t,方法='取得見送り',結果='失敗',詳細=fail[t]))
+        return data,fail,log
+    if individual_only:
+        for t in others:
+            if not one(t) and limited(fail[t]): return stop_remaining()
+        return data,fail,log
+    opts=dict(start=str(start),end=str(end),interval='1d',auto_adjust=True,repair=False,progress=False,threads=False,group_by='ticker',ignore_tz=True,timeout=15)
+    for i in range(0,len(others),8):
+        group=others[i:i+8]; notify(f'個別株・業種を取得中 {i+1}〜{i+len(group)} / {len(others)}')
         try: raw=yf.download(group,**opts)
         except Exception as e:
             for t in group:
-                fail[t]=f'{type(e).__name__}: {e}'; log.append(dict(ticker=t,方法='一括取得',結果='失敗',詳細=fail[t]))
-            if 'ratelimit' in type(e).__name__.lower() or 'too many requests' in str(e).lower() or '429' in str(e):
-                for t in others[i+len(group):]: fail[t]='配信元の取得制限のため未取得'
-                return data,fail,log
+                fail[t]=f'{type(e).__name__}: {e}'; log.append(dict(ticker=t,方法='一括取得・修復なし',結果='失敗',詳細=fail[t]))
+            if limited(e): return stop_remaining()
             continue
         for t in group:
             try:
                 d=validate(raw,t,start,end,expected,sessions,len(group)==1); data[t]=d
-                log.append(dict(ticker=t,方法='一括取得',結果='成功',詳細=f'{len(d)}本 / {d.index[-1].date()}'))
+                log.append(dict(ticker=t,方法='一括取得・修復なし',結果='成功',詳細=f'{len(d)}本 / {d.index[-1].date()}'))
             except Exception as e:
-                fail[t]=f'{type(e).__name__}: {e}'; log.append(dict(ticker=t,方法='一括取得',結果='失敗',詳細=fail[t]))
-    missing_sectors=[t for t in sectors if t in fail]
-    missing_stocks=[t for t in others if t in fail and t not in sectors]
-    for t in [*missing_sectors[:6],*missing_stocks[:stock_retries]]:
-        notify(f'失敗した {t} を個別再取得中')
-        d=individual(yf,t,start,end,expected,sessions,log)
-        if d is not None: data[t]=d; fail.pop(t,None)
-        else:
-            fail[t]=log[-1]['詳細']
-            if 'ratelimit' in fail[t].lower() or 'too many requests' in fail[t].lower() or '429' in fail[t]: break
+                fail[t]=f'{type(e).__name__}: {e}'; log.append(dict(ticker=t,方法='一括取得・修復なし',結果='失敗',詳細=fail[t]))
+    # Recover stock prices first; sector gaps must not prevent shape analysis.
+    missing_stocks=[t for t in tickers if t in fail]; missing_sectors=[t for t in sectors if t in fail and t not in tickers]
+    for t in [*missing_stocks[:stock_retries],*missing_sectors[:6]]:
+        if not one(t) and limited(fail[t]): return stop_remaining()
     return data,fail,log

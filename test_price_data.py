@@ -27,7 +27,7 @@ class PriceTests(unittest.TestCase):
         self.assertEqual(log[0]['結果'],'失敗'); self.assertEqual(log[1]['結果'],'成功')
     def test_market_all_fail(self):
         data,fail,log=acquire(MockYF(self.d,True),'1306.T',['1628.T'],['9064.T'],self.start,self.end,self.expected,self.sessions)
-        self.assertFalse(data); self.assertIn('1306.T',fail); self.assertEqual(len(log),3)
+        self.assertFalse(data); self.assertIn('1306.T',fail); self.assertEqual(len([r for r in log if r['ticker']=='1306.T']),3); self.assertEqual(set(fail),{'1306.T','1628.T','9064.T'})
     def test_price_first_columns(self):
         raw=pd.concat({'1306.T':self.d},axis=1).swaplevel(axis=1)
         self.assertEqual(len(validate(raw,'1306.T',self.start,self.end,self.expected,self.sessions)),100)

@@ -38,11 +38,11 @@ class ScanTests(unittest.TestCase):
         yf=MockYF(self.d)
         with patch.object(yf,'download',side_effect=AssertionError('no batch expected')):
             data,fail,log=acquire(yf,'1306.T',['1628.T','1630.T'],['9064.T','9861.T'],self.d.index[0].date(),(self.d.index[-1]+pd.Timedelta(days=1)).date(),self.d.index[-1],self.d.index,individual_only=True)
-        self.assertFalse(fail); self.assertEqual(len(data),5); self.assertEqual([t for t,repair in yf.calls if repair],['1306.T','9064.T','9861.T','1628.T','1630.T'])
+        self.assertFalse(fail); self.assertEqual(len(data),5); self.assertEqual([t for t,repair in yf.calls if repair],['1306.T','1628.T','1630.T','9064.T','9861.T'])
     def test_batch_fallback_priority(self):
         yf=MockYF(self.d)
         with patch.object(yf,'download',return_value=pd.DataFrame()):
             data,fail,log=acquire(yf,'1306.T',['1628.T','1630.T'],['9064.T','9861.T'],self.d.index[0].date(),(self.d.index[-1]+pd.Timedelta(days=1)).date(),self.d.index[-1],self.d.index,stock_retries=1)
-        self.assertIn('9064.T',data); self.assertIn('9861.T',fail); self.assertIn('1628.T',data); self.assertEqual([t for t,repair in yf.calls if repair][:2],['1306.T','9064.T'])
+        self.assertIn('9064.T',data); self.assertIn('9861.T',fail); self.assertIn('1628.T',data); self.assertEqual([t for t,repair in yf.calls if repair][:3],['1306.T','1628.T','1630.T'])
 
 if __name__=='__main__': unittest.main()

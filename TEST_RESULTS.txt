@@ -23,8 +23,15 @@ test_liquidity_keeps_reference (test_scan.ScanTests.test_liquidity_keeps_referen
 test_missing_sector_keeps_shape (test_scan.ScanTests.test_missing_sector_keeps_shape) ... ok
 test_no_prices (test_scan.ScanTests.test_no_prices) ... ok
 test_shape_error_reported (test_scan.ScanTests.test_shape_error_reported) ... ok
+test_all_17_sector_fallback (test_v104.Regression104.test_all_17_sector_fallback) ... ok
+test_explicit_rate_limit_stops (test_v104.Regression104.test_explicit_rate_limit_stops) ... ok
+test_monitor_keeps_reference_separate (test_v104.Regression104.test_monitor_keeps_reference_separate) ... ok
+test_numbered_copy (test_v104.Regression104.test_numbered_copy) ... ok
+test_partial_6_to_17 (test_v104.Regression104.test_partial_6_to_17) ... ok
+test_retry_preserves_valid_frames (test_v104.Regression104.test_retry_preserves_valid_frames) ... ok
+test_stale_sector_not_accepted (test_v104.Regression104.test_stale_sector_not_accepted) ... ok
 
 ----------------------------------------------------------------------
-Ran 25 tests in 1.484s
+Ran 32 tests in 1.722s
 
 OK

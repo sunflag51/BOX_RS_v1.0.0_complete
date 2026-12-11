@@ -69,50 +69,68 @@ def failure_guidance(log, ticker, expected, sessions):
     return {'sklearn_missing':dependency,'last_observed':max(dates).date().isoformat() if dates else None}
 
 
-def acquire(yf,benchmark,sectors,tickers,start,end,expected,sessions,stock_retries=8,progress=None,individual_only=False):
+def limited(message):
+    text=str(message).lower()
+    return 'ratelimit' in text or 'too many requests' in text or '429' in text
+
+
+def acquire(yf,benchmark,sectors,tickers,start,end,expected,sessions,stock_retries=8,progress=None,individual_only=False,existing=None):
+    """Market -> all requested sectors -> stocks. Never substitute stale prices.
+
+    Existing is an optional same-run, same-settings set for manual retry.
+    Validate each reused frame again. Every requested ticker has a result/reason.
+    """
     data={}; fail={}; log=[]
+    sectorlist=list(dict.fromkeys(t for t in sectors if t!=benchmark))
+    stocklist=list(dict.fromkeys(t for t in tickers if t!=benchmark and t not in sectorlist))
+    requested=[benchmark,*sectorlist,*stocklist]
     def notify(msg):
         if progress: progress(msg)
-    def limited(msg):
-        msg=str(msg).lower()
-        return 'ratelimit' in msg or 'too many requests' in msg or '429' in msg
+    def record(t,method,result,detail):
+        log.append(dict(ticker=t,方法=method,結果=result,詳細=detail))
+        if result=='失敗': fail[t]=detail
+        else: fail.pop(t,None)
+    for t in requested:
+        if existing is not None and t in existing:
+            try:
+                d=validate(existing[t],t,start,end,expected,sessions,True)
+                data[t]=d; record(t,'同一分析の再検査済みデータ','成功',f'{len(d)}本 / {d.index[-1].date()}')
+            except Exception as e:
+                record(t,'保存データ再検査','失敗',f'{type(e).__name__}: {e}')
     def one(t):
         notify(f'{t} を個別取得中')
         d=individual(yf,t,start,end,expected,sessions,log)
         if d is not None: data[t]=d; fail.pop(t,None); return True
         fail[t]=log[-1]['詳細']; return False
-    one(benchmark)
-    if benchmark not in data: return data,fail,log
-    # Fetch requested stocks before the full sector list, so benchmark success
-    # followed by many sector calls does not exhaust the stock request budget.
-    others=list(dict.fromkeys([*tickers,*sectors])); others=[t for t in others if t!=benchmark]
-    def stop_remaining():
-        for t in others:
-            if t not in data and t not in fail:
-                fail[t]='配信元の取得制限のため未取得'
-                log.append(dict(ticker=t,方法='取得見送り',結果='失敗',詳細=fail[t]))
+    def stop_remaining(reason):
+        for t in requested:
+            if t not in data and t not in fail: record(t,'取得見送り','失敗',reason)
         return data,fail,log
-    if individual_only:
-        for t in others:
-            if not one(t) and limited(fail[t]): return stop_remaining()
-        return data,fail,log
+    if benchmark not in data and not one(benchmark):
+        return stop_remaining('市場ETF取得失敗のため未実施')
     opts=dict(start=str(start),end=str(end),interval='1d',auto_adjust=True,repair=False,progress=False,threads=False,group_by='ticker',ignore_tz=True,timeout=15)
-    for i in range(0,len(others),8):
-        group=others[i:i+8]; notify(f'個別株・業種を取得中 {i+1}〜{i+len(group)} / {len(others)}')
+    def batch(group):
+        notify(f'一括取得中：{", ".join(group)}')
         try: raw=yf.download(group,**opts)
         except Exception as e:
-            for t in group:
-                fail[t]=f'{type(e).__name__}: {e}'; log.append(dict(ticker=t,方法='一括取得・修復なし',結果='失敗',詳細=fail[t]))
-            if limited(e): return stop_remaining()
-            continue
+            for t in group: record(t,'一括取得・修復なし','失敗',f'{type(e).__name__}: {e}')
+            return not limited(e)
         for t in group:
             try:
                 d=validate(raw,t,start,end,expected,sessions,len(group)==1); data[t]=d
-                log.append(dict(ticker=t,方法='一括取得・修復なし',結果='成功',詳細=f'{len(d)}本 / {d.index[-1].date()}'))
+                record(t,'一括取得・修復なし','成功',f'{len(d)}本 / {d.index[-1].date()}')
             except Exception as e:
-                fail[t]=f'{type(e).__name__}: {e}'; log.append(dict(ticker=t,方法='一括取得・修復なし',結果='失敗',詳細=fail[t]))
-    # Recover stock prices first; sector gaps must not prevent shape analysis.
-    missing_stocks=[t for t in tickers if t in fail]; missing_sectors=[t for t in sectors if t in fail and t not in tickers]
-    for t in [*missing_stocks[:stock_retries],*missing_sectors[:6]]:
-        if not one(t) and limited(fail[t]): return stop_remaining()
+                record(t,'一括取得・修復なし','失敗',f'{type(e).__name__}: {e}')
+        return True
+    for group,limit in [(sectorlist,None),(stocklist,max(0,stock_retries))]:
+        pending=[t for t in group if t not in data]
+        if not individual_only:
+            for i in range(0,len(pending),8):
+                if not batch(pending[i:i+8]): return stop_remaining('配信元の取得制限のため未取得')
+        missing=[t for t in pending if t not in data]
+        retries=missing if individual_only or limit is None else missing[:limit]
+        for t in retries:
+            if not one(t) and limited(fail[t]): return stop_remaining('配信元の取得制限のため未取得')
+        for t in missing[len(retries):]:
+            record(t,'個別再取得見送り','失敗','個別株再取得上限：'+fail.get(t,'取得不足'))
     return data,fail,log

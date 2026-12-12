@@ -7,6 +7,7 @@ from plotly.subplots import make_subplots
 from market_detail import *
 from copy_ui import consultation
 from macro_consult import market_news_request
+from recovery import direction, stage_history, counts, lead_table
 
 COLORS={S1:'#e3b44c',S2:'#d62828',S3:'#dd8b36',S4:'#16834b',UNKNOWN:'#a3a3a3'}
 
@@ -72,6 +73,11 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
         st.dataframe(reason.round(2),hide_index=True,use_container_width=True)
         st.write('第2候補に戻る目安：確定週終値がその時点の30週線×1.01以上、かつ30週線の4週変化率が+1%以上。日足の50日線回復と上昇業種の増加は補助確認。')
     else: reason=pd.DataFrame()
+    phase,signals=direction(m,w,sector,vol)
+    st.subheader('第3ステージの方向｜回復と下降警戒を分ける')
+    st.write(phase)
+    st.dataframe(signals.round(3),hide_index=True,use_container_width=True)
+    st.caption('独自の補助判定。回復・下降の条件を別集計し、確定週ステージは変えません。閾値は未最適化で予測確率ではありません。')
     days=st.selectbox('グラフ期間（営業日）',[63,126,252,504],index=2,key=namespace+'_days')
     st.plotly_chart(pricefig(m,w,days),use_container_width=True,key=namespace+'_daily')
     if not w.empty: st.plotly_chart(weekfig(w,max(40,days//5)),use_container_width=True,key=namespace+'_weekly')
@@ -95,6 +101,29 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
     if stocks is not None and len(stocks):
         st.subheader('探索対象の個別株の広がり（全市場ではない）')
         stock_b=breadth(universe(data,stocks,benchmark)); st.dataframe(stock_b.round(2),hide_index=True,use_container_width=True)
+    hist_table,hist_detail=stage_history(data,{benchmark:refs.get(benchmark,benchmark),**sectors},benchmark,sessions)
+    leaders=lead_table(hist_table,benchmark,sectors)
+    st.subheader('27番｜全業種の週別・月別ステージと先行回復')
+    st.caption('同じ±1%の市場用週足ルールを業種にも適用。第3でも先行して第2になる業種を表示。初回・欠損直後の第2は新規移行と断定しません。')
+    st.dataframe(leaders,hide_index=True,use_container_width=True)
+    monthly=hist_table.groupby(hist_table.index.to_period('M')).tail(1)
+    if len(monthly):
+        hist_period=st.selectbox('比較期間（月）',[6,12,24],index=1,key=namespace+'_stage_months')
+        st.dataframe(monthly.tail(hist_period).replace({S1:'第1・底固め',S2:'第2・上昇',S3:'第3・方向転換',S4:'第4・下降'}),use_container_width=True)
+        st.caption('各月の最終確定週。選択基準日が月途中の場合は途中月。取得不足は判定保留。')
+    sc=counts(hist_table.drop(columns=[benchmark])); fig=go.Figure()
+    for col in ['第2銘柄数','新規第2移行数','有効銘柄数']:
+        fig.add_trace(go.Scatter(x=sc.tail(52).index,y=sc[col].tail(52),name=col))
+    st.plotly_chart(style(fig,330),use_container_width=True,key=namespace+'_stage_counts')
+    stock_counts=None; stock_detail=None
+    if stocks is not None and len(stocks):
+        if st.checkbox('探索対象個別株の週別第2移行数も計算（処理負荷あり）',key=namespace+'_stock_stage'):
+            with st.spinner('個別株の確定週履歴を計算中'):
+                stk,stock_detail=stage_history(data,stocks,benchmark,sessions); stock_counts=counts(stk)
+            st.line_chart(stock_counts[['第2銘柄数','新規第2移行数','有効銘柄数']].tail(52))
+            st.dataframe(stock_counts.tail(12),use_container_width=True)
+            st.caption('取得済みの探索対象のみ。業種と同じ補助週足ルールであり、従来の個別BOX判定とは異なります。現在の銘柄一覧を過去に適用するため生存者バイアスがあります。')
+    consultation(st,'28番｜ステージ方向・先行業種相談コピー',f'【{region}｜{expected.date()}｜{lab}】\n補助判定 {phase}\n'+signals.round(3).to_csv(index=False)+'\n【先行業種】\n'+leaders.to_csv(index=False)+'\n【直近12週】\n'+hist_table.tail(12).to_csv()+'\n確定週判定と日足補助判定を分け、回復の広がりと下落リスクを初心者向けに説明してください。売買指示ではありません。','ChatGPTへ貼り付け')
     st.subheader('第3ステージではBOX上限突破が少ないのか？')
     current_box=box(m,20,True)
     if current_box and current_box['valid']:
@@ -113,6 +142,7 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
         st.caption('100ETF日あたり突破件数で、各ステージの継続期間と取得対象数の差を補正します（観測ETF日数＝有効な直前20日を含む日数、同一ETFの10日内再突破は重複除外）。20件未満は特に不確実。10日後未到来・欠損は分母に入れません。イベント同士には相関があり、売買コスト・約定は評価していません。')
         with st.expander('突破事例一覧'): st.dataframe(events.round(3),hide_index=True,use_container_width=True)
     report=f'【BOX & RS v{version} 市場全体相談】\n{region}｜確定日 {expected.date()}｜{benchmark}\n新ステージ {lab}\n警戒状態 {risk}\n{explanation[lab]}\n'+pd.Series(s).round(4).to_string()+'\n【週足条件】\n'+reason.to_csv(index=False)+'\n【業種の広がり】\n'+b.round(3).to_csv(index=False)+'\n【主要指数ETF】\n'+ref.round(3).to_csv(index=False)+'\n【業種ETF】\n'+sector.round(3).to_csv(index=False)+'\n【VIX】\n'+(str(vol.tail(5)) if vol is not None and len(vol) else vol_error or '対象外／未取得')+'\n【取得不足】\n'+str(fail)
+    report+='\n【第3方向補助判定】\n'+phase+'\n'+signals.round(3).to_csv(index=False)+'\n【先行業種】\n'+leaders.to_csv(index=False)
     if es is not None: report+='\n【BOX検証】\n'+es.round(3).to_csv(index=False)
     # Both the clipboard and saved ZIP carry the same research request.
     previous=m.index[-2].date() if len(m)>1 else None
@@ -121,6 +151,8 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
     st.info('24番で市場データと国別ニュース調査依頼を一括コピーできます。ChatGPTへ貼り付けると、ウェブ検索が利用できる場合に金融政策・経済指標・金利・為替・ニュースを照合します。このPythonアプリ自体はニュースを取得しません。')
     consultation(st,'24番｜市場全体・経済ニュース総合相談コピー',news_report,'ChatGPTへ貼り付け。26番で過去検証、25番で市場ZIP保存')
     files={'market_report.txt':report,'market_news_consultation.txt':news_report,'market_conditions.csv':csv_bytes(reason),'market_breadth.csv':csv_bytes(b),'market_sectors.csv':csv_bytes(sector),'market_indices.csv':csv_bytes(ref),'market_weekly.csv':csv_bytes(w.reset_index(names='週末ラベル')),'market_daily.csv':csv_bytes(m.reset_index(names='日付')),'breadth_history.csv':csv_bytes(bh.reset_index(names='日付'))}
+    files.update({'direction.csv':csv_bytes(signals),'sector_stage_weekly.csv':csv_bytes(hist_table.reset_index()),'sector_stage_monthly.csv':csv_bytes(monthly.reset_index()),'sector_stage_detail.csv':csv_bytes(hist_detail),'sector_stage_counts.csv':csv_bytes(sc.reset_index()),'sector_stage_leaders.csv':csv_bytes(leaders)})
+    if stock_counts is not None: files.update({'stock_stage_counts.csv':csv_bytes(stock_counts.reset_index()),'stock_stage_detail.csv':csv_bytes(stock_detail)})
     if es is not None: files.update({'box_events.csv':csv_bytes(events),'box_summary.csv':csv_bytes(es)})
     if vol is not None: files['vix.csv']=csv_bytes(vol.rename('VIX').rename_axis('日付').reset_index())
     st.download_button('25番｜市場全体結果ZIP保存',zip_data(files),f'market_{"JP" if region=="日本株" else "US"}_{expected.date()}.zip',mime='application/zip',key=namespace+'_download')

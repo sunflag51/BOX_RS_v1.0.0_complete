@@ -1,7 +1,5 @@
-BOX & RS v1.0.7 検証結果
-Python構文コンパイル：成功
-python -m unittest discover -q：58項目成功（v1.0.6の52＋新規6）
-新規：米国・日本別調査項目、基準日・前営業日・原文保持、終値前後区分と7日間予定、検索不能時と出典指示、欠損日付・不正市場、コピーHTML生成。
-従来の市場・個別株・価格取得・BOX検証テストを維持。
-ZIP CRC検査：成功（作成時実行）。
-制約：実際のStreamlit起動、iPhoneクリップボード、Yahoo Finance通信、ChatGPTの検索結果は未検証。Python自体はニュースを取得しない。
+BOX & RS v1.0.8
+Python compileall: PASS
+unittest discover: 65 tests PASS (58 inherited + 7 new)
+New: NISA annual/lifetime limits, P/L, comparison, missing transitions, historical prefix invariance, direction warning.
+Streamlit browser, external data retrieval, mobile clipboard: NOT TESTED (runtime packages unavailable here).

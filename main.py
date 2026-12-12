@@ -26,7 +26,7 @@ from nisa_ui import render as render_nisa
 from sector_ui import render as render_members
 from engine import clean, analyze, indicators, backtest, market_state, aligned_return, weekly, WINDOWS
 
-VERSION='1.1.2'
+VERSION='1.1.3'
 BASE=Path(__file__).parent
 JP_NAMES=['食品','エネルギー資源','建設・資材','素材・化学','医薬品','自動車・輸送機','鉄鋼・非鉄','機械','電機・精密','情報通信・サービスその他','電力・ガス','運輸・物流','商社・卸売','小売','銀行','金融（除く銀行）','不動産']
 JP={f'{1617+i}.T':n for i,n in enumerate(JP_NAMES)}
@@ -84,8 +84,8 @@ def chart(d,a):
     for r in range(1,5): fig.update_xaxes(rangebreaks=[dict(bounds=['sat','mon'])],row=r,col=1)
     return fig
 
-st.set_page_config(page_title='BOX & RS v1.1.2',layout='wide')
-st.title('BOX & RS v1.1.2')
+st.set_page_config(page_title='BOX & RS v1.1.3',layout='wide')
+st.title('BOX & RS v1.1.3')
 st.caption('独立版 BOX & RS（統合 Stage & BOX とは別）｜研究用・自動発注なし')
 page=st.radio('分析画面を選択',['市場・個別株研究','全セクター構成株BOX比較','NISA・オールカントリー長期管理'],horizontal=True,key='analysis_page')
 if page=='NISA・オールカントリー長期管理':
@@ -95,7 +95,7 @@ with st.expander('番号付き操作ガイド',expanded=True):
     st.write('01番：分析 → 02番：市場・業種相談 → 06番：個別順位相談 → 07番：下限反発相談 → 21番：底値形成相談 → 08番：個別相談 → 09番：ZIP保存。取得不足なら13番で再取得、10番で診断相談。')
     st.write('23番：市場だけ分析（初心者はここから） → 24番：市場全体・経済ニュース総合相談 → 25番：市場ZIP保存 → 26番：BOX突破検証。27番：月別・週別ステージ研究。NISA画面は29番・30番。')
     st.write('31番：個別株BOX幅・詳細相談。32番：市場・全セクターBOX一覧相談 → 33番：ETFを選択してBOXグラフ・幅・計算根拠の相談。')
-    st.write('34〜38番：全セクター構成株BOX比較（上の専用画面を選択）。')
+    st.write('34〜38番：全セクター構成株BOX比較（上の専用画面を選択）。39番：ダーバス参考・最終銘柄選別。')
     st.caption('15番・16番は過去検証、17番は分析診断。統合版と共通する機能には同じ番号を使用し、ない機能の番号は欠番です。')
 st.info('形が良い銘柄と、今すぐ反発条件が揃った銘柄は別です。上限接近・下限割れ・比較不足は明示します。')
 region=st.radio('市場',['日本株','米国株'],horizontal=True)
@@ -198,7 +198,7 @@ if 'price_failure' in st.session_state and st.session_state['price_failure'][0]=
     st.download_button('19番｜取得診断CSV保存',csv_bytes(log),'price_diagnostics.csv',mime='text/csv')
     advice=failure_guidance(st.session_state['price_failure'][1],benchmark,expected,sessions)
     if advice['sklearn_missing']:
-        st.warning('株価修復用の scikit-learn が不足しています。v1.1.2 の requirements.txt を含め全ファイルを更新し、Streamlit の再構築・再起動を確認してください。')
+        st.warning('株価修復用の scikit-learn が不足しています。v1.1.3 の requirements.txt を含め全ファイルを更新し、Streamlit の再構築・再起動を確認してください。')
     if advice['last_observed']:
         st.warning(f"予定日は {expected.date()} ですが、受信した最終日は {advice['last_observed']} です。配信遅延などの可能性があります。旧日の価格を最新として採用していません。")
         st.info(f"最新日を再取得する場合は上の一括分析ボタンを押してください。過去日で研究する場合だけ、基準日を {advice['last_observed']} に手動変更して再分析してください（全銘柄を再検査します）。")

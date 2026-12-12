@@ -9,6 +9,7 @@ from market_box import figure
 from copy_ui import consultation
 from engine import WINDOWS
 from width_study import render_width
+from darvas_final_ui import render as render_final
 
 LABELS=dict(ticker='銘柄',name='名称',sector='業種',weight='保有比率%',source_date='構成一覧日',status='状態',kind='形状',close='終値',lower='床',upper='天井',floor_gap_pct='床からの距離%',width_pct='幅%',width_change_1d_pp='前日差pt',width_change_5d_pp='5日前差pt',width_state_1d='前日幅変化',width_state_5d='5日前幅変化',boundary_move_1d='天井・床の前日変化',fit_width_direction='計算線の幅傾斜',cmf='CMF20',obv20='OBV20%',rvol='RVOL',return20_pct='20日株価騰落%',rs20_market='対市場RS20%',rs20_sector='対業種RS20%',prior_floor_state='前日固定床との関係',darvas_status='ダーバス参考状態',darvas_intraday='日中突破参考',darvas_top='参考天井',darvas_bottom='参考床',darvas_stack='前BOXとの方向',reason='比較不可理由')
 
@@ -81,7 +82,7 @@ def render(st,yf,region,sectors,benchmark,asof,expected,sessions,jpx_list,zip_da
     st.caption('20日株価騰落プラスと、対市場・対業種RSプラスを別に集計。RSプラスでも株価は下がり得ます。')
     st.caption('保有比率は元の一覧に対する合計（再正規化なし）。不明は空欄。未成立は成立BOXの床割れ件数に含めない。比較不可は分母から黙って外さない。')
     st.caption('ダーバス参考＝3日確認した水平境界を固定し日中・終値突破を別表示する近似。252日履歴で初期化。原典の売買・銘柄選択を完全再現しない。')
-    prefix=f'【BOX & RS v1.1.2 構成株比較】{region}｜株価基準日 {expected.date()}｜{n}日共通｜{source}｜独立価格照合なし\n取得不足 {issues}\n構成一覧日と株価日を区別。\n'
+    prefix=f'【BOX & RS v1.1.3 構成株比較】{region}｜株価基準日 {expected.date()}｜{n}日共通｜{source}｜独立価格照合なし\n取得不足 {issues}\n構成一覧日と株価日を区別。\n'
     consultation(st,'35番｜全業種集計相談コピー',prefix+agg.to_csv(index=False)+'\n床割れと未成立、件数と保有比率、ダーバス参考と独自BOXを分けて解説。','36番で対象業種の個別株を比較')
     sec=st.selectbox('詳細比較する業種',agg.sector.tolist(),format_func=lambda t:f'{t} {sectors[t]}',key=k+'detail')
     sub=table[table.sector==sec].copy(); view=sub.reindex(columns=LABELS).rename(columns=LABELS)
@@ -103,4 +104,6 @@ def render(st,yf,region,sectors,benchmark,asof,expected,sessions,jpx_list,zip_da
         consultation(st,'37番｜個別詳細相談コピー',prefix+t+'\n'+sub[sub.ticker==t].to_csv(index=False)+'\n'+h.to_csv(index=False),'床・天井と反発を確認')
     files={'sector_summary.csv':agg.to_csv(index=False).encode('utf-8-sig'),'sector_members.csv':table.to_csv(index=False).encode('utf-8-sig'),'source_failures.csv':pd.DataFrame(issues,columns=['sector','reason']).to_csv(index=False).encode('utf-8-sig'),'source_exclusions.csv':pd.DataFrame(omitted,columns=['sector','name']).to_csv(index=False).encode('utf-8-sig'),'price_log.csv':pd.DataFrame(log).to_csv(index=False).encode('utf-8-sig'),'study.txt':prefix}
     for t,h in hist.items(): files['history/'+t+'.csv']=h.to_csv(index=False).encode('utf-8-sig')
-    st.download_button('38番｜全銘柄の比較結果ZIP保存',zip_data(files),f'box112_members_{expected.date()}.zip',key=k+'zip')
+    st.download_button('38番｜全銘柄の比較結果ZIP保存',zip_data(files),f'box113_members_{expected.date()}.zip',key=k+'zip')
+
+    render_final(st,table,prefix,k,zip_data,expected)

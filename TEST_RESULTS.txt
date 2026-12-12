@@ -1,5 +1,5 @@
-BOX & RS v1.1.2
-python -m unittest discover -q: 78 tests, OK
+BOX & RS v1.1.3
+python -m unittest discover -q: 88 tests, OK (78 existing + 10 new)
 python -m compileall -q .: OK
-Offline synthetic holdings parser, failed-symbol retention, missing weights, Darvas fixed boundaries and missing-session tests.
-Live external data, Streamlit browser and iPhone clipboard not verified.
+Final-screen tests: close breakout, volume threshold, lower break, intraday ambiguity, upper-stack, downward-stack, missing/inconsistent data, non-stock name flag, unchanged input table and count reconciliation.
+Live external data, Streamlit browser and iPhone clipboard not verified. No historical performance validation.

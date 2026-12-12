@@ -1,0 +1,127 @@
+"""Streamlit market panel; independently callable without scanning individual shares."""
+from datetime import timedelta
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+from market_detail import *
+from copy_ui import consultation
+from macro_consult import market_news_request
+
+COLORS={S1:'#e3b44c',S2:'#d62828',S3:'#dd8b36',S4:'#16834b',UNKNOWN:'#a3a3a3'}
+
+def style(fig,height=340):
+    fig.update_layout(template='plotly_white',height=height,margin=dict(l=12,r=12,t=35,b=12),legend=dict(orientation='h',y=-.18),hovermode='x unified',xaxis_rangeslider_visible=False)
+    return fig
+
+def pricefig(d,w,days):
+    x=d.tail(days); c=d.Close
+    fig=make_subplots(rows=2,cols=1,shared_xaxes=True,row_heights=[.72,.28],vertical_spacing=.06,subplot_titles=['日足と移動平均線','市場ETFのCMF20（売買圧力の参考）'])
+    fig.add_trace(go.Candlestick(x=x.index,open=x.Open,high=x.High,low=x.Low,close=x.Close,increasing_line_color='#d62828',decreasing_line_color='#16834b',name='市場ETF'),row=1,col=1)
+    for n,color in [(20,'#d29c25'),(50,'#3478b9'),(200,'#7859a6')]:
+        fig.add_trace(go.Scatter(x=x.index,y=c.rolling(n).mean().reindex(x.index),name=f'{n}日線',line=dict(color=color,width=1.5)),row=1,col=1)
+    hi=c.shift().rolling(20).max().reindex(x.index); lo=c.shift().rolling(20).min().reindex(x.index)
+    fig.add_trace(go.Scatter(x=x.index,y=hi,name='直前20日終値高値',line=dict(dash='dot',color='#bd4242')),row=1,col=1)
+    fig.add_trace(go.Scatter(x=x.index,y=lo,name='直前20日終値安値',line=dict(dash='dot',color='#16834b')),row=1,col=1)
+    fig.add_trace(go.Scatter(x=x.index,y=indicators(d).CMF.reindex(x.index),name='CMF20',line=dict(color='#3478b9')),row=2,col=1); fig.add_hline(y=0,line_dash='dot',row=2,col=1)
+    fig.update_xaxes(rangeslider_visible=False); return style(fig,540)
+
+def weekfig(w,weeks):
+    x=w.tail(weeks); fig=make_subplots(rows=2,cols=1,shared_xaxes=True,row_heights=[.72,.28],vertical_spacing=.08,subplot_titles=['確定週足・30週線・ステージ','30週線の4週変化率（%）'])
+    fig.add_trace(go.Candlestick(x=x.Actual,open=x.Open,high=x.High,low=x.Low,close=x.Close,increasing_line_color='#d62828',decreasing_line_color='#16834b',name='確定週足'),row=1,col=1)
+    fig.add_trace(go.Scatter(x=x.Actual,y=x.MA30,name='30週線',line=dict(color='#3478b9',width=2)),row=1,col=1)
+    for label,color in COLORS.items():
+        z=x[x.Stage==label]; fig.add_trace(go.Scatter(x=z.Actual,y=z.Close,mode='markers',marker=dict(color=color,size=8),name=label),row=1,col=1)
+    fig.add_trace(go.Bar(x=x.Actual,y=x.Slope,marker_color=[COLORS[s] for s in x.Stage],name='30週線傾き'),row=2,col=1)
+    for y in [-1,0,1]: fig.add_hline(y=y,line_dash='dot',row=2,col=1)
+    fig.update_xaxes(rangeslider_visible=False); return style(fig,560)
+
+def comparefig(data,names,benchmark,days=63,relative=False):
+    m=data[benchmark].Close.tail(days+1); fig=go.Figure()
+    for t,name in names.items():
+        if t not in data: continue
+        c=data[t].Close.reindex(m.index); z=c/m if relative else c
+        if z.isna().any() or z.empty: continue
+        fig.add_trace(go.Scatter(x=z.index,y=z/z.iloc[0]*100,name=name))
+    fig.add_hline(y=100,line_dash='dot'); return style(fig,360)
+
+def breadth_history(data,names,benchmark):
+    m=data[benchmark].Close; frames=[]
+    for t in names:
+        if t not in data: continue
+        c=data[t].Close.reindex(m.index)
+        frames.append((c>c.rolling(50).mean()).where(c.rolling(50).count()==50).rename(t))
+    if not frames: return pd.DataFrame(index=m.index,columns=['率','有効'])
+    a=pd.concat(frames,axis=1); return pd.DataFrame({'率':a.astype(float).mean(axis=1)*100,'有効':a.count(axis=1)})
+
+def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,zip_data,csv_bytes,namespace,vol=None,vol_error='',stocks=None):
+    m=data[benchmark]; w=weekly_regime(m,sessions); s=stats(m); lab=w.Stage.iloc[-1] if len(w) else UNKNOWN
+    sector=universe(data,sectors,benchmark); ref=universe(data,refs,benchmark); b=breadth(sector); risk=risk_status(m,w,sector)
+    st.header('市場の健康診断｜なぜ今このステージなのか')
+    st.caption(f'{region}｜確定日 {expected.date()}｜市場代表ETF {benchmark}｜調整株価・基本検査済（独立照合なし）')
+    st.subheader(lab)
+    if '警戒' in risk: st.warning(risk)
+    else: st.info(risk)
+    c1,c2=st.columns(2); c1.metric('当日騰落率',f'{s["1日%"]:+.2f}%'); c2.metric('20日騰落率',f'{s["20日%"]:+.2f}%'); c1.metric('252日終値高値から',f'{s["252日高値乖離%"]:+.2f}%'); c2.metric('50日線から',f'{s["50日線乖離%"]:+.2f}%')
+    explanation={S1:'下降局面の後、下降条件が崩れました。上昇条件の成立はまだ確認できません。',S2:'確定週終値が30週線より1%以上高く、30週線も4週で1%以上上昇しています。',S3:'以前に第2条件を確認しましたが、現在はその上昇条件を満たしていません。第4条件もまだ満たしていないため、失速・移行候補です。',S4:'確定週終値が30週線より1%以上低く、30週線も4週で1%以上下降しています。',UNKNOWN:'34週の有効履歴、過去の上昇・下降局面、または明確な条件が不足しています。無理に第1・第3を決めません。'}
+    st.write(explanation[lab]); st.caption('独自の研究ルール（±1%を採用）。相場の天井・底を断定するものではありません。日足急落警戒と確定週足ステージは別判定です。従来の個別BOX研究条件は変更していません。')
+    if len(w):
+        r=w.iloc[-1]; c1,c2=st.columns(2); c1.metric('確定週終値',f'{r.Close:,.2f}'); c2.metric('30週線',f'{r.MA30:,.2f}'); c1.metric('週終値と30週線の距離',f'{r.Gap:+.2f}%'); c2.metric('30週線の4週変化',f'{r.Slope:+.2f}%')
+        st.write(f'最終確定週：{r.Actual.date()}｜以前の明確な局面：{r.Prior}｜直近週足履歴検査：{"成立" if r.Quality else "不足"}')
+        reason=pd.DataFrame([['週終値が30週線より1%以上上',r.Gap,'成立' if r.Quality and r.Gap>=1 else '未成立／不足'],['30週線が4週で1%以上上昇',r.Slope,'成立' if r.Quality and r.Slope>=1 else '未成立／不足'],['週終値が30週線より1%以上下',r.Gap,'成立' if r.Quality and r.Gap<=-1 else '未成立／不足'],['30週線が4週で1%以上下降',r.Slope,'成立' if r.Quality and r.Slope<=-1 else '未成立／不足']],columns=['判定条件','実測値%','判定'])
+        st.dataframe(reason.round(2),hide_index=True,use_container_width=True)
+        st.write('第2候補に戻る目安：確定週終値がその時点の30週線×1.01以上、かつ30週線の4週変化率が+1%以上。日足の50日線回復と上昇業種の増加は補助確認。')
+    else: reason=pd.DataFrame()
+    days=st.selectbox('グラフ期間（営業日）',[63,126,252,504],index=2,key=namespace+'_days')
+    st.plotly_chart(pricefig(m,w,days),use_container_width=True,key=namespace+'_daily')
+    if not w.empty: st.plotly_chart(weekfig(w,max(40,days//5)),use_container_width=True,key=namespace+'_weekly')
+    st.caption('週足の色付き点が確定週ごとの市場ステージ。赤＝上昇候補、橙＝失速候補、緑＝下降候補、黄＝底固め候補。日足の20日高安は単純な終値高安で、個別BOX上限とは別。')
+    st.subheader('市場全体に上昇が広がっているか')
+    st.dataframe(b.round(2),hide_index=True,use_container_width=True)
+    row=b.iloc[0]; st.write(f'当日上昇は {row["成立"]}/{row["有効"]} 有効業種（全 {len(sectors)} 業種）。未取得は下落として数えません。これは業種ETFの比率であり、全上場株の騰落銘柄数ではありません。')
+    bh=breadth_history(data,sectors,benchmark).tail(days); fig=go.Figure(); fig.add_trace(go.Scatter(x=bh.index,y=bh['率'].where(bh['有効']==len(sectors)),name='全業種比較可能日の50日線上比率',line=dict(color='#3478b9'))); fig.add_trace(go.Scatter(x=bh.index,y=bh['率'].where(bh['有効']!=len(sectors)),name='部分取得・参考',line=dict(dash='dot',color='#999'))); fig.add_hline(y=50,line_dash='dot'); fig.update_yaxes(range=[0,100]); st.plotly_chart(style(fig,300),use_container_width=True,key=namespace+'_breadth')
+    st.dataframe(sector.round(2),hide_index=True,use_container_width=True)
+    st.plotly_chart(comparefig(data,sectors,benchmark,63,True),use_container_width=True,key=namespace+'_sector')
+    st.caption('63営業日前=100の対市場RS。100より上でも実際の株価が下落する場合があります。')
+    st.subheader('主要指数の比較（連動ETF）')
+    st.dataframe(ref.round(2),hide_index=True,use_container_width=True)
+    st.plotly_chart(comparefig(data,refs,benchmark,63),use_container_width=True,key=namespace+'_ref')
+    st.caption('主要指数の連動ETFの配当・分割調整価格を使用。厳密な指数値とは異なります。日本は4種、米国は4種＋均等加重S&P500。')
+    if vol is not None and len(vol):
+        v=vol.iloc[-1]; st.metric('VIX（米国・日次確定値）',f'{v:.2f}',f'{v-vol.iloc[-2]:+.2f} pt（前回取得値比）' if len(vol)>1 else None); st.write('警戒目安：'+('30以上・強い不安' if v>=30 else '23以上・警戒' if v>=23 else '20以上・注意' if v>=20 else '20未満・相対的に低い'))
+        vf=go.Figure(go.Scatter(x=vol.tail(days).index,y=vol.tail(days),name='VIX')); vf.add_hline(y=23,line_dash='dot'); vf.add_hline(y=30,line_dash='dot'); st.plotly_chart(style(vf,280),use_container_width=True,key=namespace+'_vix')
+    elif region=='米国株': st.warning('VIX未取得：'+(vol_error or '市場専用分析で取得できます。'))
+    else: st.caption('日本の恐怖指数（日経平均VI）はこの版では自動取得しません。公式値は https://indexes.nikkei.co.jp/nkave/index/profile?idx=nk225vi で確認できます。米国VIXを日本市場の判定に流用しません。')
+    if stocks is not None and len(stocks):
+        st.subheader('探索対象の個別株の広がり（全市場ではない）')
+        stock_b=breadth(universe(data,stocks,benchmark)); st.dataframe(stock_b.round(2),hide_index=True,use_container_width=True)
+    st.subheader('第3ステージではBOX上限突破が少ないのか？')
+    current_box=box(m,20,True)
+    if current_box and current_box['valid']:
+        st.write(f"現在の市場ETF水平BOX：下限 {current_box['lower']:,.2f} ／ 上限 {current_box['upper']:,.2f} ／ 現在位置 {current_box['position']:.1f}%（0=下限、100=上限）")
+    else: st.info('現在の市場ETFは従来の水平20日BOXの有効条件を満たしていません。無理にBOX上限を決めません。')
+    st.write('従来の水平型20日BOXが有効で、当日終値が直前20日から計算した固定上限を初めて超えた日を集計します。10営業日後の終値が固定上限より上かを調べます。市場ETFと業種ETFの研究であり、個別株の勝率ではありません。')
+    histkey=namespace+'_events'; signature=(region,str(expected),tuple(sorted(data)),tuple((t,len(data[t])) for t in sorted(data)))
+    years=st.selectbox('検証期間（営業日）',[126,252,504],index=1,key=namespace+'_histdays')
+    if st.button('26番｜ステージ別BOX突破を検証',key=namespace+'_run'):
+        with st.spinner('市場・業種ETFの過去BOXを検証中'):
+            events=box_events(data,{benchmark:refs.get(benchmark,benchmark),**sectors},benchmark,sessions,years)
+            st.session_state[histkey]=(signature,years,events)
+    events=None; es=None
+    if histkey in st.session_state and st.session_state[histkey][:2]==(signature,years):
+        events=st.session_state[histkey][2]; es=event_summary(events); st.dataframe(es.round(2),hide_index=True,use_container_width=True)
+        st.caption('100ETF日あたり突破件数で、各ステージの継続期間と取得対象数の差を補正します（観測ETF日数＝有効な直前20日を含む日数、同一ETFの10日内再突破は重複除外）。20件未満は特に不確実。10日後未到来・欠損は分母に入れません。イベント同士には相関があり、売買コスト・約定は評価していません。')
+        with st.expander('突破事例一覧'): st.dataframe(events.round(3),hide_index=True,use_container_width=True)
+    report=f'【BOX & RS v{version} 市場全体相談】\n{region}｜確定日 {expected.date()}｜{benchmark}\n新ステージ {lab}\n警戒状態 {risk}\n{explanation[lab]}\n'+pd.Series(s).round(4).to_string()+'\n【週足条件】\n'+reason.to_csv(index=False)+'\n【業種の広がり】\n'+b.round(3).to_csv(index=False)+'\n【主要指数ETF】\n'+ref.round(3).to_csv(index=False)+'\n【業種ETF】\n'+sector.round(3).to_csv(index=False)+'\n【VIX】\n'+(str(vol.tail(5)) if vol is not None and len(vol) else vol_error or '対象外／未取得')+'\n【取得不足】\n'+str(fail)
+    if es is not None: report+='\n【BOX検証】\n'+es.round(3).to_csv(index=False)
+    # Both the clipboard and saved ZIP carry the same research request.
+    previous=m.index[-2].date() if len(m)>1 else None
+    news_report=market_news_request(region,expected.date(),previous,report)
+    st.subheader('経済ニュースと市場の値動きを一緒に相談')
+    st.info('24番で市場データと国別ニュース調査依頼を一括コピーできます。ChatGPTへ貼り付けると、ウェブ検索が利用できる場合に金融政策・経済指標・金利・為替・ニュースを照合します。このPythonアプリ自体はニュースを取得しません。')
+    consultation(st,'24番｜市場全体・経済ニュース総合相談コピー',news_report,'ChatGPTへ貼り付け。26番で過去検証、25番で市場ZIP保存')
+    files={'market_report.txt':report,'market_news_consultation.txt':news_report,'market_conditions.csv':csv_bytes(reason),'market_breadth.csv':csv_bytes(b),'market_sectors.csv':csv_bytes(sector),'market_indices.csv':csv_bytes(ref),'market_weekly.csv':csv_bytes(w.reset_index(names='週末ラベル')),'market_daily.csv':csv_bytes(m.reset_index(names='日付')),'breadth_history.csv':csv_bytes(bh.reset_index(names='日付'))}
+    if es is not None: files.update({'box_events.csv':csv_bytes(events),'box_summary.csv':csv_bytes(es)})
+    if vol is not None: files['vix.csv']=csv_bytes(vol.rename('VIX').rename_axis('日付').reset_index())
+    st.download_button('25番｜市場全体結果ZIP保存',zip_data(files),f'market_{"JP" if region=="日本株" else "US"}_{expected.date()}.zip',mime='application/zip',key=namespace+'_download')
+    return files

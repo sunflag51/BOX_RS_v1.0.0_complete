@@ -1,37 +1,7 @@
-test_box (test_engine.Tests.test_box) ... ok
-test_clean (test_engine.Tests.test_clean) ... ok
-test_downtrend (test_engine.Tests.test_downtrend) ... ok
-test_full (test_engine.Tests.test_full) ... ok
-test_missing (test_engine.Tests.test_missing) ... ok
-test_week (test_engine.Tests.test_week) ... ok
-test_future_data_cut (test_price_data.PriceTests.test_future_data_cut) ... ok
-test_guidance_no_invented_date (test_price_data.PriceTests.test_guidance_no_invented_date) ... ok
-test_guidance_recovered_latest (test_price_data.PriceTests.test_guidance_recovered_latest) ... ok
-test_market_all_fail (test_price_data.PriceTests.test_market_all_fail) ... ok
-test_missing_day (test_price_data.PriceTests.test_missing_day) ... ok
-test_missing_sklearn_and_stale (test_price_data.PriceTests.test_missing_sklearn_and_stale) ... ok
-test_price_first_columns (test_price_data.PriceTests.test_price_first_columns) ... ok
-test_rate_limit (test_price_data.PriceTests.test_rate_limit) ... ok
-test_recovery (test_price_data.PriceTests.test_recovery) ... ok
-test_stale (test_price_data.PriceTests.test_stale) ... ok
-test_unknown_ticker (test_price_data.PriceTests.test_unknown_ticker) ... ok
-test_batch_fallback_priority (test_scan.ScanTests.test_batch_fallback_priority) ... ok
-test_copy_safely_escaped (test_scan.ScanTests.test_copy_safely_escaped) ... ok
-test_full_and_partial_separate (test_scan.ScanTests.test_full_and_partial_separate) ... ok
-test_individual_mode (test_scan.ScanTests.test_individual_mode) ... ok
-test_liquidity_keeps_reference (test_scan.ScanTests.test_liquidity_keeps_reference) ... ok
-test_missing_sector_keeps_shape (test_scan.ScanTests.test_missing_sector_keeps_shape) ... ok
-test_no_prices (test_scan.ScanTests.test_no_prices) ... ok
-test_shape_error_reported (test_scan.ScanTests.test_shape_error_reported) ... ok
-test_all_17_sector_fallback (test_v104.Regression104.test_all_17_sector_fallback) ... ok
-test_explicit_rate_limit_stops (test_v104.Regression104.test_explicit_rate_limit_stops) ... ok
-test_monitor_keeps_reference_separate (test_v104.Regression104.test_monitor_keeps_reference_separate) ... ok
-test_numbered_copy (test_v104.Regression104.test_numbered_copy) ... ok
-test_partial_6_to_17 (test_v104.Regression104.test_partial_6_to_17) ... ok
-test_retry_preserves_valid_frames (test_v104.Regression104.test_retry_preserves_valid_frames) ... ok
-test_stale_sector_not_accepted (test_v104.Regression104.test_stale_sector_not_accepted) ... ok
-
-----------------------------------------------------------------------
-Ran 32 tests in 1.722s
-
-OK
+BOX & RS v1.0.7 検証結果
+Python構文コンパイル：成功
+python -m unittest discover -q：58項目成功（v1.0.6の52＋新規6）
+新規：米国・日本別調査項目、基準日・前営業日・原文保持、終値前後区分と7日間予定、検索不能時と出典指示、欠損日付・不正市場、コピーHTML生成。
+従来の市場・個別株・価格取得・BOX検証テストを維持。
+ZIP CRC検査：成功（作成時実行）。
+制約：実際のStreamlit起動、iPhoneクリップボード、Yahoo Finance通信、ChatGPTの検索結果は未検証。Python自体はニュースを取得しない。

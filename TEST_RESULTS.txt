@@ -1,5 +1,5 @@
-BOX & RS v1.1.1 (base: box110_market.zip, v1.1.0)
-Python compileall: PASS
-unittest discover: 73 tests PASS (69 inherited + 4 new)
-New tests: supplied SPY width deltas and figure serialization; missing comparisons; rolling no-lookahead consistency and missing ETF; all-invalid figure.
-Streamlit browser, external data retrieval, iPhone clipboard: NOT TESTED (runtime packages unavailable).
+BOX & RS v1.1.2
+python -m unittest discover -q: 78 tests, OK
+python -m compileall -q .: OK
+Offline synthetic holdings parser, failed-symbol retention, missing weights, Darvas fixed boundaries and missing-session tests.
+Live external data, Streamlit browser and iPhone clipboard not verified.

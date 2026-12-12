@@ -1,5 +1,5 @@
-BOX & RS v1.0.8
+BOX & RS v1.0.9
 Python compileall: PASS
-unittest discover: 65 tests PASS (58 inherited + 7 new)
-New: NISA annual/lifetime limits, P/L, comparison, missing transitions, historical prefix invariance, direction warning.
-Streamlit browser, external data retrieval, mobile clipboard: NOT TESTED (runtime packages unavailable here).
+unittest discover: 69 tests PASS (65 inherited + 4 new).
+New: original engine agreement, prefix invariance, missing sessions, CSV report and Plotly figure construction.
+Streamlit browser, live quote retrieval and iPhone clipboard/download: NOT TESTED (runtime dependencies unavailable).

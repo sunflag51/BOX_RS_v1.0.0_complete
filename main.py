@@ -18,13 +18,12 @@ from price_data import acquire, failure_guidance
 from scan import scan
 from bottom import screen as bottom_screen, display as bottom_display, EARLY, REBOUND, TREND, PULLBACK
 from copy_ui import consultation
-from box_history import history as box_history, report as box_history_report, figure as box_history_figure
 from market_detail import latest_closed, US_REFS, JP_REFS, get_vix
 from market_ui import render as render_market
 from nisa_ui import render as render_nisa
 from engine import clean, analyze, indicators, backtest, market_state, aligned_return, weekly, WINDOWS
 
-VERSION='1.0.9'
+VERSION='1.1.0'
 BASE=Path(__file__).parent
 JP_NAMES=['食品','エネルギー資源','建設・資材','素材・化学','医薬品','自動車・輸送機','鉄鋼・非鉄','機械','電機・精密','情報通信・サービスその他','電力・ガス','運輸・物流','商社・卸売','小売','銀行','金融（除く銀行）','不動産']
 JP={f'{1617+i}.T':n for i,n in enumerate(JP_NAMES)}
@@ -82,8 +81,8 @@ def chart(d,a):
     for r in range(1,5): fig.update_xaxes(rangebreaks=[dict(bounds=['sat','mon'])],row=r,col=1)
     return fig
 
-st.set_page_config(page_title='BOX & RS v1.0.9',layout='wide')
-st.title('BOX & RS v1.0.9')
+st.set_page_config(page_title='BOX & RS v1.1.0',layout='wide')
+st.title('BOX & RS v1.1.0')
 st.caption('独立版 BOX & RS（統合 Stage & BOX とは別）｜研究用・自動発注なし')
 page=st.radio('分析画面を選択',['市場・個別株研究','NISA・オールカントリー長期管理'],horizontal=True,key='analysis_page')
 if page=='NISA・オールカントリー長期管理':
@@ -91,7 +90,8 @@ if page=='NISA・オールカントリー長期管理':
     st.stop()
 with st.expander('番号付き操作ガイド',expanded=True):
     st.write('01番：分析 → 02番：市場・業種相談 → 06番：個別順位相談 → 07番：下限反発相談 → 21番：底値形成相談 → 08番：個別相談 → 09番：ZIP保存。取得不足なら13番で再取得、10番で診断相談。')
-    st.write('23番：市場だけ分析（初心者はここから） → 24番：市場全体・経済ニュース総合相談 → 25番：市場ZIP保存 → 26番：BOX突破検証。27番：月別・週別ステージ研究。NISA画面は29番・30番。31番：個別株のボックス移動・画像相談。')
+    st.write('23番：市場だけ分析（初心者はここから） → 24番：市場全体・経済ニュース総合相談 → 25番：市場ZIP保存 → 26番：BOX突破検証。27番：月別・週別ステージ研究。NISA画面は29番・30番。')
+    st.write('32番：市場・全セクターBOX一覧相談 → 33番：ETFを選択してBOXグラフ・計算根拠の相談。')
     st.caption('15番・16番は過去検証、17番は分析診断。統合版と共通する機能には同じ番号を使用し、ない機能の番号は欠番です。')
 st.info('形が良い銘柄と、今すぐ反発条件が揃った銘柄は別です。上限接近・下限割れ・比較不足は明示します。')
 region=st.radio('市場',['日本株','米国株'],horizontal=True)
@@ -191,7 +191,7 @@ if 'price_failure' in st.session_state and st.session_state['price_failure'][0]=
     st.download_button('19番｜取得診断CSV保存',csv_bytes(log),'price_diagnostics.csv',mime='text/csv')
     advice=failure_guidance(st.session_state['price_failure'][1],benchmark,expected,sessions)
     if advice['sklearn_missing']:
-        st.warning('株価修復用の scikit-learn が不足しています。v1.0.9 の requirements.txt を含め全ファイルを更新し、Streamlit の再構築・再起動を確認してください。')
+        st.warning('株価修復用の scikit-learn が不足しています。v1.1.0 の requirements.txt を含め全ファイルを更新し、Streamlit の再構築・再起動を確認してください。')
     if advice['last_observed']:
         st.warning(f"予定日は {expected.date()} ですが、受信した最終日は {advice['last_observed']} です。配信遅延などの可能性があります。旧日の価格を最新として採用していません。")
         st.info(f"最新日を再取得する場合は上の一括分析ボタンを押してください。過去日で研究する場合だけ、基準日を {advice['last_observed']} に手動変更して再分析してください（全銘柄を再検査します）。")
@@ -313,24 +313,6 @@ rsfig.update_layout(template='plotly_white',height=300,title='相対強さ（期
 st.dataframe(pd.DataFrame(details[t]).drop(columns=['ls','hs']).round(3),hide_index=True,use_container_width=True)
 w=weekly(d,sessions); wfig=go.Figure(); wfig.add_trace(go.Candlestick(x=w.index[-65:],open=w.Open.tail(65),high=w.High.tail(65),low=w.Low.tail(65),close=w.Close.tail(65),increasing_line_color='red',decreasing_line_color='green',name='確定週足')); wfig.add_trace(go.Scatter(x=w.index[-65:],y=w.Close.rolling(30).mean().tail(65),name='30週線')); wfig.update_layout(template='plotly_white',height=330,xaxis_rangeslider_visible=False); st.plotly_chart(wfig,use_container_width=True)
 consultation(st,'08番｜個別株相談コピー',f'【BOX & RS {VERSION} 個別相談】\n{region}｜{expected.date()}\n'+pd.Series(a).to_string()+'\n【底値形成研究】\n'+pd.Series({k:v for k,v in ba.items() if k.startswith('bottom_')}).to_string()+'\n【期間別ボックス】\n'+pd.DataFrame(details[t]).round(4).to_csv(index=False),'07番で他銘柄比較、または09番で保存')
-st.subheader('31番｜個別株のボックス移動・画像相談')
-st.caption('青＝有効な箱、灰色点線＝未成立の参考線。各日の直前期間で算定し、将来の株価は使いません。箱は毎日再計算される候補で、固定箱の突破とは異なります。')
-hc1,hc2,hc3=st.columns(3)
-hw=hc1.selectbox('BOX期間（営業日）',list(WINDOWS),index=2,key='hist_window')
-hn=hc2.selectbox('表示・コピー本数（営業日）',[40,60,100,150],index=2,key='hist_count')
-hflat=hc3.radio('計算方式',['傾き判定','水平帯'],key='hist_model')=='水平帯'
-h=box_history(d,hw,hn,hflat,sessions)
-st.caption(f'表示：{h.index[0].date()}〜{h.index[-1].date()}（{len(h)}本）｜有効BOX {int(h.valid.sum())}日')
-st.plotly_chart(box_history_figure(h,t,hw),use_container_width=True)
-last=h.iloc[-1]; st.write(f'最新：{last["kind"]}／{last["state"]}｜終値 {last.Close:,.2f}')
-if not last.valid: st.info('最新のBOXは未成立です。灰色の参考線から突破を確定しないでください。')
-if len(h)>=6 and h.valid.tail(6).all():
-    delta=last.width_pct-h.width_pct.iloc[-6]
-    st.write(f'同じ{hw}日BOXの幅：5営業日前 {h.width_pct.iloc[-6]:.2f}% → 現在 {last.width_pct:.2f}%（{delta:+.2f}ポイント）。')
-else: st.caption('有効BOXの連続6日がないため、5営業日の幅比較は保留。')
-history_text=box_history_report(h,t,region,hw,hflat)
-consultation(st,'31番｜ボックス画像・ChatGPT相談用コピー',history_text,'ChatGPTへ貼り付け。長すぎる場合は表示本数を40または60へ変更。')
-st.download_button('32番｜選択銘柄のBOX移動CSV保存',h.rename_axis('date').to_csv().encode('utf-8-sig'),f'{t}_box_{hw}d_history.csv',mime='text/csv')
 st.header('5. 週間バックテスト（選択銘柄）')
 st.caption('シグナル翌営業日始値、固定利確・損切り、同日両到達は損切り優先。個別銘柄・資金配分なし。決算回避、税、為替は未実装。')
 btkey=(key,t,str(bt_start),cost,hold)
@@ -354,8 +336,6 @@ files={'analysis_diagnostics.csv':csv_bytes(scan_notes),'consultation.txt':repor
 files.update(market_files)
 files['bottom_ranking.csv']=csv_bytes(bottom)
 files['bottom_consultation.txt']=bottom_report
-files['selected_box_history.csv']=h.rename_axis('date').to_csv().encode('utf-8-sig')
-files['selected_box_history_consultation.txt']=history_text
 if trades is not None: files['trades.csv']=csv_bytes(trades)
 if weekly_result is not None: files['weekly.csv']=csv_bytes(weekly_result)
 st.download_button('09番｜全結果ZIP保存',zip_data(files),f'box_rs_{region}_{expected.date()}.zip',mime='application/zip')

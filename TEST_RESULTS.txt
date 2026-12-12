@@ -1,5 +1,6 @@
-BOX & RS v1.0.9
+BOX & RS v1.1.0 (base: supplied v1.0.8 source)
 Python compileall: PASS
-unittest discover: 69 tests PASS (65 inherited + 4 new).
-New: original engine agreement, prefix invariance, missing sessions, CSV report and Plotly figure construction.
-Streamlit browser, live quote retrieval and iPhone clipboard/download: NOT TESTED (runtime dependencies unavailable).
+unittest discover: 69 tests PASS (65 inherited + 4 new)
+New tests: same engine / no look-ahead, missing and stale sessions, flat model and both charts, chart with insufficient data.
+Supplied 2026-12-11 SPY market_daily.csv: calculation + both Plotly figures serialized successfully.
+Streamlit browser, external data retrieval, iPhone clipboard: NOT TESTED (runtime packages unavailable).

@@ -6,6 +6,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from market_detail import *
 from copy_ui import consultation
+from market_box import render as render_market_box
 from macro_consult import market_news_request
 from recovery import direction, stage_history, counts, lead_table
 
@@ -89,6 +90,7 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
     st.dataframe(sector.round(2),hide_index=True,use_container_width=True)
     st.plotly_chart(comparefig(data,sectors,benchmark,63,True),use_container_width=True,key=namespace+'_sector')
     st.caption('63営業日前=100の対市場RS。100より上でも実際の株価が下落する場合があります。')
+    box_files=render_market_box(st,data,sectors,refs,benchmark,sessions,region,expected,version,namespace,csv_bytes)
     st.subheader('主要指数の比較（連動ETF）')
     st.dataframe(ref.round(2),hide_index=True,use_container_width=True)
     st.plotly_chart(comparefig(data,refs,benchmark,63),use_container_width=True,key=namespace+'_ref')
@@ -155,5 +157,6 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
     if stock_counts is not None: files.update({'stock_stage_counts.csv':csv_bytes(stock_counts.reset_index()),'stock_stage_detail.csv':csv_bytes(stock_detail)})
     if es is not None: files.update({'box_events.csv':csv_bytes(events),'box_summary.csv':csv_bytes(es)})
     if vol is not None: files['vix.csv']=csv_bytes(vol.rename('VIX').rename_axis('日付').reset_index())
+    files.update(box_files)
     st.download_button('25番｜市場全体結果ZIP保存',zip_data(files),f'market_{"JP" if region=="日本株" else "US"}_{expected.date()}.zip',mime='application/zip',key=namespace+'_download')
     return files

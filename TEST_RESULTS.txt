@@ -1,6 +1,7 @@
-BOX & RS v2.1.0
+BOX & RS v2.1.1 — Japanese display and warning clarification
 python -m compileall -q . : OK
-python -m unittest discover -q : Ran 106 tests, OK
-100 existing tests + 6 new separation tests. The new tests verify no legacy-stage/indicator/custom-box execution during basic evaluation, immutable basic outputs and raw data during consultation, failed custom computation isolation, no dropped failed members, 31-week minimum, causal basic stage history.
-Pandas emits nonfatal FutureWarnings from the older prefix tests.
-Not tested: actual price API, Streamlit browser/iPhone, actual March–May 2026 replay, investment performance.
+python -m unittest discover -q : Ran 116 tests, OK
+106 existing tests + 10 presentation regression tests (SPY supplied row; intraday and closing boundaries; reference floor; confirmation day; ambiguous order; missing data; MA change and no mutation).
+Core calculation modules, basic/consultation separation, CSV schema and raw classification names preserved.
+Pandas emits nonfatal FutureWarnings from older tests.
+Not tested: live price API, Streamlit browser/iPhone (Streamlit, yfinance and market calendar packages unavailable here), investment performance. SPY display tested with supplied row, not an independent price replay.

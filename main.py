@@ -1,4 +1,4 @@
-"""BOX & RS v2.1.0 — basic-only analysis, custom consultation on demand."""
+"""BOX & RS v2.1.1 — basic-only analysis, custom consultation on demand."""
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from io import BytesIO
@@ -18,8 +18,9 @@ from darvas_final import nonstock,BREAK,HIGHER,EXCLUDED
 from basic_core import evaluate,counts
 from sector_ui import darvas_figure
 from copy_ui import consultation
+from basic_display import display_group, week_items, box_view, plain
 
-VERSION='2.1.0'
+VERSION='2.1.1'
 
 def pack(files):
     b=BytesIO()
@@ -37,8 +38,8 @@ def weekly_chart(w):
     f.update_layout(template='plotly_white',height=460,xaxis_rangeslider_visible=False,margin=dict(l=12,r=12,t=20,b=12),legend=dict(orientation='h'))
     return f
 
-st.set_page_config(page_title='BOX & RS v2.1.0',layout='wide')
-st.title('BOX & RS v2.1.0')
+st.set_page_config(page_title='BOX & RS v2.1.1',layout='wide')
+st.title('BOX & RS v2.1.1')
 st.caption('先人の基本形状候補だけを収集・分類。独自判定は相談文作成時のみ。研究用・自動発注なし。')
 region=st.radio('市場',['米国株','日本株'],horizontal=True)
 japan=region=='日本株'; sectors=JP if japan else US; refs=JP_REFS if japan else US_REFS; benchmark='1306.T' if japan else 'SPY'
@@ -100,17 +101,41 @@ st.caption('対象 '+str(len(table))+'件／非株式等除外 '+str(len(omitted
 a,b=counts(table); c1,c2=st.columns(2); c1.metric('日中天井突破候補',int(table.darvas_final_group.eq(BREAK).sum())); c2.metric('上位BOX確認・維持',int(table.darvas_final_group.eq(HIGHER).sum()))
 if not table.darvas_final_group.isin([BREAK,HIGHER]).any(): st.info('基本BOX候補0件。無理に選びません。')
 with st.expander('業種別の件数',expanded=True):
-    st.write('ステージ'); st.dataframe(a,use_container_width=True); st.write('ダーバス'); st.dataframe(b,use_container_width=True)
+    st.write('ステージ'); st.dataframe(a,use_container_width=True); st.write('ダーバス'); st.dataframe(b.rename(columns=display_group),use_container_width=True)
+    st.caption('警戒にはBOXの下降方向と床割れなどが含まれます。個別グラフの理由を確認してください。')
 labels=dict(ticker='銘柄',name='名称',sector='業種',close='終値',weinstein_stage='ステージ形状候補',darvas_status='固定BOXの状態',darvas_final_group='BOX基本分類',darvas_top='固定天井',darvas_bottom='固定床',darvas_stack='前BOXとの関係',darvas_final_reason='判定理由')
-st.dataframe(table.reindex(columns=list(labels)).rename(columns=labels).round(3),hide_index=True,use_container_width=True)
+view=table.reindex(columns=list(labels)).copy()
+view['darvas_final_group']=view['darvas_final_group'].map(display_group)
+st.dataframe(view.rename(columns=labels).round(3),hide_index=True,use_container_width=True)
 st.caption('ステージは30週線と価格による形状候補。原典の抵抗・支持・出来高・市場・業種・相対強さの裁量判断は別途確認。BOXは日足近似の固定境界。実注文の約定を保証しません。')
 st.header('③ 個別グラフ')
 choices=table.ticker.unique().tolist(); t=st.selectbox('銘柄',choices)
-part=table[table.ticker==t]; st.write(part[['weinstein_stage','weinstein_reason','darvas_status','darvas_final_reason']].iloc[0].to_dict())
+part=table[table.ticker==t]
+r=part.iloc[0]
+unit='円' if japan else '米ドル'
+st.subheader(f'{t} ｜ {plain(r.get("name"))}')
+st.caption(f'日足と確定週足を区別します。価格単位：{unit}。調整株価・独立照合なし。')
+st.markdown('**ワインスタインの基本形状候補（週足）**')
+st.write(plain(r.get('weinstein_stage')))
+st.write('判定理由：'+plain(r.get('weinstein_reason')))
+st.table(pd.DataFrame(week_items(r,weeks.get(t)),columns=['確認項目','数値・状態']).set_index('確認項目'))
+st.caption('1週間の変化を基本判定に使用。4週間の変化は参考表示のみで、独自ステージ判定を実行しません。')
+st.markdown('**ダーバスの基本形状候補（日足）**')
+v=box_view(r)
+st.write(v['group'])
+st.write('判定理由：'+v['reason'])
+st.table(pd.DataFrame([
+    ('BOXの方向（前BOXとの比較）',v['direction']),('当日の終値の位置',v['position']),
+    ('固定天井突破',v['ceiling']),('固定床割れ',v['floor']),('過去の突破後の参考床',v['reference']),
+    ('固定BOXの状態',v['status']),('日足終値',v['close']),('固定天井',v['top']),('固定床',v['bottom']),('BOX確定日',v['confirmed']),
+],columns=['確認項目','数値・状態']).set_index('確認項目'))
+st.info(v['summary'])
+st.caption('当日の未発生は過去に一度も割れていないという意味ではありません。警戒分類は下降方向だけでも成立します。')
+st.caption('独自ステージ・日足補助判定・CMF等は④の相談文作成時のみ計算します。基本判定を上書きしません。')
 if t in weeks and len(weeks[t]):
     st.plotly_chart(weekly_chart(weeks[t].tail(60)),use_container_width=True)
     with st.expander('週別の基本ステージ履歴'):
-        st.dataframe(weeks[t][['Actual','Close','MA30','MAChange1','Stage','StageReason']].tail(60).round(4),hide_index=True)
+        st.dataframe(weeks[t][['Actual','Close','MA30','MAChange1','Stage','StageReason']].tail(60).rename(columns={'Actual':'確定週日付','Close':'週終値','MA30':'30週線','MAChange1':'30週線1週変化%','Stage':'基本ステージ候補','StageReason':'判定理由'}).round(4),hide_index=True)
 if t in boxes:
     st.plotly_chart(darvas_figure(boxes[t].tail(100)),use_container_width=True)
 else: st.info('固定BOXグラフなし（比較不可の場合もあります）。')
@@ -122,7 +147,7 @@ p=part if choice=='選択銘柄' else table.iloc[block*20:(block+1)*20]
 ck=(key,choice,block,t if choice=='選択銘柄' else '')
 if st.button('相談文を作成（基本＋独自比較）'):
     from consult_only import payload
-    header=f'【BOX & RS v{VERSION}】{region}｜{expected.date()}｜調整株価・独立照合なし\n一覧不足={issues}／非株式除外={len(omitted)}\n構成一覧日と株価日を区別。\n【基本件数】\n'+a.to_csv()+'\n'+b.to_csv()
+    header=f'【BOX & RS v{VERSION}】{region}｜{expected.date()}｜調整株価・独立照合なし\n一覧不足={issues}／非株式除外={len(omitted)}\n構成一覧日と株価日を区別。\n旧警戒分類「警戒・下方向／参考床割れ」は下降方向だけでも成立。実際の床割れはdarvas_status・darvas_intraday・価格で区別。\n【基本件数】\n'+a.to_csv()+'\n'+b.to_csv()
     text=payload(p,data,benchmark,sessions,header)
     if choice=='選択銘柄' and t in data:
         text+='\n【実際の日足・直近40本】\n'+data[t].tail(40).to_csv()
@@ -130,8 +155,8 @@ if st.button('相談文を作成（基本＋独自比較）'):
     st.session_state['copy_result']=(ck,text)
 cr=st.session_state.get('copy_result')
 if cr and cr[0]==ck: consultation(st,'相談用コピー',cr[1],'ChatGPTへ貼り付け。基本判定と独自判定を別に解説')
-files={'basic.csv':csv(table),'stage_counts.csv':csv(a,True),'box_counts.csv':csv(b,True),'price_log.csv':csv(pd.DataFrame(log)),'source_issues.csv':csv(pd.DataFrame(issues,columns=['sector','reason'])),'excluded.csv':csv(pd.DataFrame(omitted,columns=['sector','name'])),'readme.txt':f'v{VERSION} {region} {expected.date()}｜基本判定のみ、調整株価・独立照合なし。'}
+files={'basic.csv':csv(table),'stage_counts.csv':csv(a,True),'box_counts.csv':csv(b,True),'price_log.csv':csv(pd.DataFrame(log)),'source_issues.csv':csv(pd.DataFrame(issues,columns=['sector','reason'])),'excluded.csv':csv(pd.DataFrame(omitted,columns=['sector','name'])),'readme.txt':f'v{VERSION} {region} {expected.date()}｜基本判定のみ、調整株価・独立照合なし。旧警戒分類は下降方向だけでも成立し、床割れの発生を意味しません。画面の日本語表示のみ変更、CSV分類名は互換性のため維持。'}
 for ticker,d in data.items(): files['prices/'+ticker+'.csv']=csv(d,True)
 for ticker,w in weeks.items(): files['weekly/'+ticker+'.csv']=csv(w,True)
 for ticker,h in boxes.items(): files['boxes/'+ticker+'.csv']=csv(h,True)
-st.download_button('基本分析・価格履歴ZIP保存',pack(files),f'box210_basic_{expected.date()}.zip')
+st.download_button('基本分析・価格履歴ZIP保存',pack(files),f'box211_basic_{expected.date()}.zip')

@@ -4,6 +4,7 @@ import pandas as pd
 from nisa import *
 from recovery import *
 from test_market_detail import bars
+from market_detail import legacy_weekly_regime
 
 class NewTests(unittest.TestCase):
     def test_nisa_full(self):
@@ -22,5 +23,5 @@ class NewTests(unittest.TestCase):
     def test_history_no_future(self):
         d=bars(np.linspace(100,200,400)); t,q=stage_history({'M':d,'A':d},{'M':'market','A':'sector','B':'missing'},'M',d.index); part=d.iloc[:350]; tt,_=stage_history({'M':part,'A':part},{'M':'market','A':'sector','B':'missing'},'M',d.index); pd.testing.assert_frame_equal(t.loc[tt.index],tt); self.assertTrue(t.B.eq(UNKNOWN).all())
     def test_direction(self):
-        d=bars(np.r_[np.linspace(100,200,300),np.linspace(200,180,45)]); w=weekly_regime(d,d.index); p,t=direction(d,w,pd.DataFrame({'5日%':[-3]*11})); self.assertEqual(w.Stage.iloc[-1],S3); self.assertIn('警戒',p); self.assertGreaterEqual(t.状態.eq('下降警戒').sum(),4)
+        d=bars(np.r_[np.linspace(100,200,300),np.linspace(200,180,45)]); w=legacy_weekly_regime(d,d.index); p,t=direction(d,w,pd.DataFrame({'5日%':[-3]*11})); self.assertEqual(w.Stage.iloc[-1],S3); self.assertIn('警戒',p); self.assertGreaterEqual(t.状態.eq('下降警戒').sum(),4)
 if __name__=='__main__': unittest.main()

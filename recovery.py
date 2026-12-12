@@ -7,7 +7,7 @@ from engine import indicators
 
 def direction(d, w, sector_table, vol=None):
     c=d.Close; i=indicators(d); a=w.iloc[-1] if len(w) else None
-    if a is None or a.Stage==UNKNOWN or len(c)<55:
+    if a is None or not a.Quality or len(c)<55:
         return '判定保留',pd.DataFrame(columns=['確認項目','実測値','回復条件','下降条件','状態'])
     rows=[]
     def check(name,x,up,down,desc1,desc2):
@@ -25,7 +25,7 @@ def direction(d, w, sector_table, vol=None):
         check('VIXの5営業日変化pt',vol.iloc[-1]-vol.iloc[-6],lambda x:x<=-2,lambda x:x>=2,'≤ −2','≥ +2')
     t=pd.DataFrame(rows,columns=['確認項目','実測値','回復条件','下降条件','状態'])
     known=t.状態.ne('不明').sum(); u=t.状態.eq('回復').sum(); v=t.状態.eq('下降警戒').sum()
-    if a.Stage!=S3: label='第3以外（補助指標のみ表示）'
+    if a.Stage not in (S3,UNKNOWN): label='第3以外（補助指標のみ表示）'
     elif known<6: label='判定保留（補助データ不足）'
     elif u>=5 and v<=1 and a.Gap>=1 and a.Slope>0: label='第2移行候補（補助判定）'
     elif u>=4 and v<=2: label='回復初期（補助判定）'
@@ -44,7 +44,7 @@ def stage_history(data,names,benchmark,sessions):
         if d is None or d.empty: z=pd.Series(UNKNOWN,index=idx)
         else:
             w=weekly_regime(d,sessions).set_index('Actual'); z=w.Stage.reindex(idx).fillna(UNKNOWN)
-            q=w[['Gap','Slope']].reindex(idx); q['コード']=code; q['名称']=name; q['ステージ']=z; details.append(q.rename_axis('確定週').reset_index())
+            q=w[['Gap','Slope','MAChange1','Resistance12','Support12','WeeklyRVOL','LegacyStage','StageReason']].reindex(idx); q['コード']=code; q['名称']=name; q['ステージ']=z; details.append(q.rename_axis('確定週').reset_index())
         cols[code]=z
     table=pd.DataFrame(cols,index=idx); table.index.name='確定週'
     detail=pd.concat(details,ignore_index=True) if details else pd.DataFrame(columns=['確定週','Gap','Slope','コード','名称','ステージ'])

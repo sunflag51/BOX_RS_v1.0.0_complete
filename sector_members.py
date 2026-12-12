@@ -6,7 +6,9 @@ import pandas as pd
 import requests
 from engine import aligned_return
 from market_box import history
-from darvas_study import inspect
+from darvas_study import inspect, checked_history
+from market_detail import weekly_regime, UNKNOWN
+from darvas_final import nonstock
 
 URL='https://www.ssga.com/library-content/products/fund-data/etfs/us/holdings-daily-us-en-{}.xlsx'
 
@@ -35,7 +37,7 @@ def parse_ssga(raw, sector):
     out=[]; excluded=[]
     for _,r in f.iterrows():
         t=str(r['ticker']).strip().upper(); nm=str(r[name]).strip()
-        if t in ('NAN','NONE','','-') or not re.fullmatch(r'[A-Z][A-Z0-9.\-]{0,11}',t) or re.search(r'\b(cash|currency|future[s]?|swap|money market)\b',nm,re.I):
+        if nonstock(nm) or t in ('NAN','NONE','','-') or not re.fullmatch(r'[A-Z][A-Z0-9.\-]{0,11}',t) or re.search(r'\b(cash|currency|future[s]?|swap|money market)\b',nm,re.I):
             if nm not in ('nan','None',''): excluded.append(nm)
             continue
         w=pd.to_numeric(str(r[weight]).replace('%','').replace(',',''),errors='coerce') if weight else np.nan
@@ -61,21 +63,28 @@ def compare(members,data,fail,benchmark,expected,sessions,n=20,flat=False,days=4
         row=dict(m)
         if d is None or d.empty or d.index[-1]!=expected:
             rows.append(dict(row,status='比較不可',reason=fail.get(t,'未取得・日付不一致'))); continue
+        row['close']=float(d.Close.iloc[-1]); row['date']=str(expected.date())
         try:
-            h=history(d,n,days,sessions,flat); a=h.iloc[-1].to_dict(); histories[t]=h
-            row.update(a)
+            dh=checked_history(d,sessions,expected); a=dh.iloc[-1].to_dict(); row.update(a)
+            row['darvas_history_start']=str(dh.index[0].date())
+            histories['darvas:'+t]=d.join(dh,how='inner')
+        except Exception as e: row.update(darvas_status='比較不可',darvas_reason=str(e))
+        try:
+            w=weekly_regime(d,sessions)
+            row.update(weinstein_resistance=w.Resistance12.iloc[-1] if len(w) else np.nan,weinstein_support=w.Support12.iloc[-1] if len(w) else np.nan,weinstein_week_rvol=w.WeeklyRVOL.iloc[-1] if len(w) else np.nan,weinstein_resistance_break=w.ResistanceBreak.iloc[-1] if len(w) else None,weinstein_stage=w.Stage.iloc[-1] if len(w) else UNKNOWN,weinstein_reason=w.StageReason.iloc[-1] if len(w) else '週足不足',legacy_stage=w.LegacyStage.iloc[-1] if len(w) else UNKNOWN,weinstein_gap=w.Gap.iloc[-1] if len(w) else np.nan,weinstein_ma_change=w.MAChange1.iloc[-1] if len(w) else np.nan)
+        except Exception as e: row.update(weinstein_stage=UNKNOWN,weinstein_reason=str(e))
+        from engine import indicators
+        ind=indicators(d).iloc[-1]; row.update(cmf=ind.CMF,obv20=ind.OBV20,rvol=ind.RVOL,rs20_market=aligned_return(d,data.get(benchmark),20),rs20_sector=aligned_return(d,data.get(sec),20),return20_pct=100*(d.Close.iloc[-1]/d.Close.iloc[-21]-1) if len(d)>=21 else np.nan)
+        try:
+            h=history(d,n,days,sessions,flat); a=h.iloc[-1].to_dict(); histories[t]=h; row.update(a); row['close']=float(d.Close.iloc[-1])
             if pd.isna(a.get('valid')): row['reason']=a['status']; row['status']='比較不可'
             else:
                 row['floor_gap_pct']=100*(a['close']/a['lower']-1)
-                row['return20_pct']=100*(d.Close.iloc[-1]/d.Close.iloc[-21]-1) if len(d)>=21 else np.nan
-                row['rs20_market']=aligned_return(d,data.get(benchmark),20)
-                row['rs20_sector']=aligned_return(d,data.get(sec),20)
                 if len(h)>=2 and pd.notna(h.iloc[-2].get('valid')) and bool(h.iloc[-2]['valid']):
-                    prev=h.iloc[-2]; floor=prev.lower
-                    row['prior_floor']=floor
+                    floor=h.iloc[-2].lower; row['prior_floor']=floor
                     row['prior_floor_state']='終値割れ' if a['close']<floor else '前日床に接触・終値回復' if a['low']<=floor else '前日床より上'
-            row.update(inspect(d,sessions,expected)); rows.append(row)
-        except Exception as e: rows.append(dict(m,status='比較不可',reason=str(e)))
+        except Exception as e: row.update(status='比較不可',reason=str(e))
+        rows.append(row)
     return pd.DataFrame(rows),histories
 
 

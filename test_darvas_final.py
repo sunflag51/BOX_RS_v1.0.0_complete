@@ -1,6 +1,6 @@
 import unittest
 import pandas as pd
-from darvas_final import *
+from legacy_darvas_final import *
 
 class FinalTests(unittest.TestCase):
     def base(self,**kw):

@@ -1,5 +1,6 @@
-BOX & RS v1.1.3
-python -m unittest discover -q: 88 tests, OK (78 existing + 10 new)
-python -m compileall -q .: OK
-Final-screen tests: close breakout, volume threshold, lower break, intraday ambiguity, upper-stack, downward-stack, missing/inconsistent data, non-stock name flag, unchanged input table and count reconciliation.
-Live external data, Streamlit browser and iPhone clipboard not verified. No historical performance validation.
+BOX & RS v2.1.0
+python -m compileall -q . : OK
+python -m unittest discover -q : Ran 106 tests, OK
+100 existing tests + 6 new separation tests. The new tests verify no legacy-stage/indicator/custom-box execution during basic evaluation, immutable basic outputs and raw data during consultation, failed custom computation isolation, no dropped failed members, 31-week minimum, causal basic stage history.
+Pandas emits nonfatal FutureWarnings from the older prefix tests.
+Not tested: actual price API, Streamlit browser/iPhone, actual March–May 2026 replay, investment performance.

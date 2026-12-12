@@ -14,7 +14,7 @@ class MarketTests(unittest.TestCase):
         self.d=bars(np.r_[np.linspace(100,200,300),np.repeat(200,60),np.linspace(199,90,140),np.repeat(90,220)])
         self.sessions=self.d.index
     def test_four_stages(self):
-        w=weekly_regime(self.d,self.sessions); self.assertTrue(set([S1,S2,S3,S4]).issubset(set(w.Stage)))
+        w=legacy_weekly_regime(self.d,self.sessions); self.assertTrue(set([S1,S2,S3,S4]).issubset(set(w.Stage)))
     def test_no_future(self):
         d=self.d; w=weekly_regime(d,self.sessions); stages=daily_regime(d,w)
         for i in [300,345,380,445,525]:

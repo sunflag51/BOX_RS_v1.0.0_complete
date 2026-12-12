@@ -9,6 +9,8 @@ from copy_ui import consultation
 from market_box import render as render_market_box
 from macro_consult import market_news_request
 from recovery import direction, stage_history, counts, lead_table
+from darvas_study import checked_history
+from sector_ui import darvas_figure
 
 COLORS={S1:'#e3b44c',S2:'#d62828',S3:'#dd8b36',S4:'#16834b',UNKNOWN:'#a3a3a3'}
 
@@ -35,7 +37,7 @@ def weekfig(w,weeks):
     for label,color in COLORS.items():
         z=x[x.Stage==label]; fig.add_trace(go.Scatter(x=z.Actual,y=z.Close,mode='markers',marker=dict(color=color,size=8),name=label),row=1,col=1)
     fig.add_trace(go.Bar(x=x.Actual,y=x.Slope,marker_color=[COLORS[s] for s in x.Stage],name='30週線傾き'),row=2,col=1)
-    for y in [-1,0,1]: fig.add_hline(y=y,line_dash='dot',row=2,col=1)
+    for y in [0]: fig.add_hline(y=y,line_dash='dot',row=2,col=1)
     fig.update_xaxes(rangeslider_visible=False); return style(fig,560)
 
 def comparefig(data,names,benchmark,days=63,relative=False):
@@ -62,26 +64,27 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
     st.header('市場の健康診断｜なぜ今このステージなのか')
     st.caption(f'{region}｜確定日 {expected.date()}｜市場代表ETF {benchmark}｜調整株価・基本検査済（独立照合なし）')
     st.subheader(lab)
-    if '警戒' in risk: st.warning(risk)
-    else: st.info(risk)
     c1,c2=st.columns(2); c1.metric('当日騰落率',f'{s["1日%"]:+.2f}%'); c2.metric('20日騰落率',f'{s["20日%"]:+.2f}%'); c1.metric('252日終値高値から',f'{s["252日高値乖離%"]:+.2f}%'); c2.metric('50日線から',f'{s["50日線乖離%"]:+.2f}%')
-    explanation={S1:'下降局面の後、下降条件が崩れました。上昇条件の成立はまだ確認できません。',S2:'確定週終値が30週線より1%以上高く、30週線も4週で1%以上上昇しています。',S3:'以前に第2条件を確認しましたが、現在はその上昇条件を満たしていません。第4条件もまだ満たしていないため、失速・移行候補です。',S4:'確定週終値が30週線より1%以上低く、30週線も4週で1%以上下降しています。',UNKNOWN:'34週の有効履歴、過去の上昇・下降局面、または明確な条件が不足しています。無理に第1・第3を決めません。'}
-    st.write(explanation[lab]); st.caption('独自の研究ルール（±1%を採用）。相場の天井・底を断定するものではありません。日足急落警戒と確定週足ステージは別判定です。従来の個別BOX研究条件は変更していません。')
+    explanation={S1:'下降後、30週線の水平化・底固め候補。',S2:'確定週の価格と30週線の方向から上昇形と判断。抵抗線・出来高の確認は別途必要です。',S3:'上昇後、30週線が水平化・失速する候補。',S4:'確定週終値が30週線より下で30週線も下降方向。',UNKNOWN:'履歴不足、または価格と30週線の方向が混在。チャート確認が必要です。'}
+    st.write(explanation[lab]); st.caption('ワインスタイン原典の考え方に基づく機械的な形状候補。抵抗・支持の裁量判断を完全再現しません。独自±1%は基本判定に使いません。')
     if len(w):
-        r=w.iloc[-1]; c1,c2=st.columns(2); c1.metric('確定週終値',f'{r.Close:,.2f}'); c2.metric('30週線',f'{r.MA30:,.2f}'); c1.metric('週終値と30週線の距離',f'{r.Gap:+.2f}%'); c2.metric('30週線の4週変化',f'{r.Slope:+.2f}%')
-        st.write(f'最終確定週：{r.Actual.date()}｜以前の明確な局面：{r.Prior}｜直近週足履歴検査：{"成立" if r.Quality else "不足"}')
-        reason=pd.DataFrame([['週終値が30週線より1%以上上',r.Gap,'成立' if r.Quality and r.Gap>=1 else '未成立／不足'],['30週線が4週で1%以上上昇',r.Slope,'成立' if r.Quality and r.Slope>=1 else '未成立／不足'],['週終値が30週線より1%以上下',r.Gap,'成立' if r.Quality and r.Gap<=-1 else '未成立／不足'],['30週線が4週で1%以上下降',r.Slope,'成立' if r.Quality and r.Slope<=-1 else '未成立／不足']],columns=['判定条件','実測値%','判定'])
-        st.dataframe(reason.round(2),hide_index=True,use_container_width=True)
-        st.write('第2候補に戻る目安：確定週終値がその時点の30週線×1.01以上、かつ30週線の4週変化率が+1%以上。日足の50日線回復と上昇業種の増加は補助確認。')
+        r=w.iloc[-1]; c1,c2=st.columns(2); c1.metric('確定週終値',f'{r.Close:,.2f}'); c2.metric('30週線',f'{r.MA30:,.2f}'); c1.metric('週終値と30週線の距離',f'{r.Gap:+.2f}%'); c2.metric('30週線の前週変化',f'{r.MAChange1:+.3f}%')
+        st.write(f'最終確定週：{r.Actual.date()}｜基本判定理由：{r.StageReason}')
+        reason=pd.DataFrame([['週終値と30週線の距離%',r.Gap],['30週線前週変化%',r.MAChange1],['30週線4週変化%（補助）',r.Slope],['直前12週高値（機械的参考抵抗）',r.Resistance12],['直前12週安値（機械的参考支持）',r.Support12],['週出来高比（前4週平均）',r.WeeklyRVOL]],columns=['確認項目','実測値'])
+        st.dataframe(reason.round(3),hide_index=True,use_container_width=True)
+        st.caption('抵抗・支持の12週、出来高の4週平均は参考の実装設定。第2形状候補と実際のベース突破・出来高確認は別。')
     else: reason=pd.DataFrame()
     phase,signals=direction(m,w,sector,vol)
-    st.subheader('第3ステージの方向｜回復と下降警戒を分ける')
-    st.write(phase)
-    st.dataframe(signals.round(3),hide_index=True,use_container_width=True)
-    st.caption('独自の補助判定。回復・下降の条件を別集計し、確定週ステージは変えません。閾値は未最適化で予測確率ではありません。')
+    with st.expander('独自の補助研究（基本判定には不使用）'):
+        st.write('旧±1%判定：'+(str(w.LegacyStage.iloc[-1]) if len(w) else UNKNOWN)); st.write(phase)
+        st.dataframe(signals.round(3),hide_index=True,use_container_width=True)
+        st.write('日足警戒（独自）: '+risk)
     days=st.selectbox('グラフ期間（営業日）',[63,126,252,504],index=2,key=namespace+'_days')
     st.plotly_chart(pricefig(m,w,days),use_container_width=True,key=namespace+'_daily')
     if not w.empty: st.plotly_chart(weekfig(w,max(40,days//5)),use_container_width=True,key=namespace+'_weekly')
+    if len(w):
+        with st.expander('新旧判定の週別比較（旧判定は相談用）'):
+            st.dataframe(w[['Actual','Close','MA30','MAChange1','Slope','Gap','ResistanceBreak','WeeklyRVOL','Stage','LegacyStage','StageReason']].tail(max(40,days//5)).round(3),hide_index=True,use_container_width=True)
     st.caption('週足の色付き点が確定週ごとの市場ステージ。赤＝上昇候補、橙＝失速候補、緑＝下降候補、黄＝底固め候補。日足の20日高安は単純な終値高安で、個別BOX上限とは別。')
     st.subheader('市場全体に上昇が広がっているか')
     st.dataframe(b.round(2),hide_index=True,use_container_width=True)
@@ -90,7 +93,22 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
     st.dataframe(sector.round(2),hide_index=True,use_container_width=True)
     st.plotly_chart(comparefig(data,sectors,benchmark,63,True),use_container_width=True,key=namespace+'_sector')
     st.caption('63営業日前=100の対市場RS。100より上でも実際の株価が下落する場合があります。')
-    box_files=render_market_box(st,data,sectors,refs,benchmark,sessions,region,expected,version,namespace,csv_bytes)
+    st.subheader('市場・全業種のダーバス固定BOX（基本）')
+    fixed=[]; fixed_hist={}
+    for code,name in {benchmark:refs.get(benchmark,benchmark),**sectors,**refs}.items():
+        try:
+            hh=checked_history(data.get(code),sessions,expected); fixed_hist[code]=data[code].join(hh,how='inner')
+            a=hh.iloc[-1]; fixed.append({'ETF':code,'名称':name,'終値':data[code].Close.iloc[-1],**a.to_dict()})
+        except Exception as e: fixed.append({'ETF':code,'名称':name,'darvas_status':'比較不可','理由':str(e)})
+    fixed_table=pd.DataFrame(fixed)
+    st.dataframe(fixed_table.reindex(columns=['ETF','名称','終値','darvas_status','darvas_top','darvas_bottom','darvas_stack','darvas_candidate_top','darvas_protective_floor','理由']).round(3),hide_index=True,use_container_width=True)
+    if fixed_hist:
+        chosen=st.selectbox('固定BOXのETF',list(fixed_hist),key=namespace+'_fixed_etf')
+        st.plotly_chart(darvas_figure(fixed_hist[chosen].tail(100)),use_container_width=True,key=namespace+'_fixed_chart')
+    with st.expander('従来の独自市場BOX・幅研究（基本判定とは別）'):
+        box_files=render_market_box(st,data,sectors,refs,benchmark,sessions,region,expected,version,namespace,csv_bytes)
+    box_files['darvas_market.csv']=csv_bytes(fixed_table)
+    for code,hh in fixed_hist.items(): box_files['darvas_market_history_'+code+'.csv']=csv_bytes(hh.reset_index(names='date'))
     st.subheader('主要指数の比較（連動ETF）')
     st.dataframe(ref.round(2),hide_index=True,use_container_width=True)
     st.plotly_chart(comparefig(data,refs,benchmark,63),use_container_width=True,key=namespace+'_ref')
@@ -106,7 +124,7 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
     hist_table,hist_detail=stage_history(data,{benchmark:refs.get(benchmark,benchmark),**sectors},benchmark,sessions)
     leaders=lead_table(hist_table,benchmark,sectors)
     st.subheader('27番｜全業種の週別・月別ステージと先行回復')
-    st.caption('同じ±1%の市場用週足ルールを業種にも適用。第3でも先行して第2になる業種を表示。初回・欠損直後の第2は新規移行と断定しません。')
+    st.caption('同じ基本形状候補ルールを業種にも適用。第3でも先行して第2になる業種を表示。初回・欠損直後の第2は新規移行と断定しません。')
     st.dataframe(leaders,hide_index=True,use_container_width=True)
     monthly=hist_table.groupby(hist_table.index.to_period('M')).tail(1)
     if len(monthly):
@@ -126,7 +144,7 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
             st.dataframe(stock_counts.tail(12),use_container_width=True)
             st.caption('取得済みの探索対象のみ。業種と同じ補助週足ルールであり、従来の個別BOX判定とは異なります。現在の銘柄一覧を過去に適用するため生存者バイアスがあります。')
     consultation(st,'28番｜ステージ方向・先行業種相談コピー',f'【{region}｜{expected.date()}｜{lab}】\n補助判定 {phase}\n'+signals.round(3).to_csv(index=False)+'\n【先行業種】\n'+leaders.to_csv(index=False)+'\n【直近12週】\n'+hist_table.tail(12).to_csv()+'\n確定週判定と日足補助判定を分け、回復の広がりと下落リスクを初心者向けに説明してください。売買指示ではありません。','ChatGPTへ貼り付け')
-    st.subheader('第3ステージではBOX上限突破が少ないのか？')
+    st.subheader('独自研究｜ステージ別20日水平帯突破（ダーバスとは別）')
     current_box=box(m,20,True)
     if current_box and current_box['valid']:
         st.write(f"現在の市場ETF水平BOX：下限 {current_box['lower']:,.2f} ／ 上限 {current_box['upper']:,.2f} ／ 現在位置 {current_box['position']:.1f}%（0=下限、100=上限）")
@@ -143,7 +161,9 @@ def render(st,data,fail,sectors,refs,benchmark,sessions,region,expected,version,
         events=st.session_state[histkey][2]; es=event_summary(events); st.dataframe(es.round(2),hide_index=True,use_container_width=True)
         st.caption('100ETF日あたり突破件数で、各ステージの継続期間と取得対象数の差を補正します（観測ETF日数＝有効な直前20日を含む日数、同一ETFの10日内再突破は重複除外）。20件未満は特に不確実。10日後未到来・欠損は分母に入れません。イベント同士には相関があり、売買コスト・約定は評価していません。')
         with st.expander('突破事例一覧'): st.dataframe(events.round(3),hide_index=True,use_container_width=True)
-    report=f'【BOX & RS v{version} 市場全体相談】\n{region}｜確定日 {expected.date()}｜{benchmark}\n新ステージ {lab}\n警戒状態 {risk}\n{explanation[lab]}\n'+pd.Series(s).round(4).to_string()+'\n【週足条件】\n'+reason.to_csv(index=False)+'\n【業種の広がり】\n'+b.round(3).to_csv(index=False)+'\n【主要指数ETF】\n'+ref.round(3).to_csv(index=False)+'\n【業種ETF】\n'+sector.round(3).to_csv(index=False)+'\n【VIX】\n'+(str(vol.tail(5)) if vol is not None and len(vol) else vol_error or '対象外／未取得')+'\n【取得不足】\n'+str(fail)
+    report=f'【BOX & RS v{version} 市場全体相談】\n{region}｜確定日 {expected.date()}｜{benchmark}\n基本ステージ形状候補 {lab}\n独自日足警戒（相談用） {risk}\n{explanation[lab]}\n'+pd.Series(s).round(4).to_string()+'\n【週足条件】\n'+reason.to_csv(index=False)+'\n【業種の広がり】\n'+b.round(3).to_csv(index=False)+'\n【主要指数ETF】\n'+ref.round(3).to_csv(index=False)+'\n【業種ETF】\n'+sector.round(3).to_csv(index=False)+'\n【VIX】\n'+(str(vol.tail(5)) if vol is not None and len(vol) else vol_error or '対象外／未取得')+'\n【取得不足】\n'+str(fail)
+    report+='\n【ダーバス基本BOX】\n'+fixed_table.round(4).to_csv(index=False)
+    report+='\n【独自判定・相談専用】旧±1%判定：'+(str(w.LegacyStage.iloc[-1]) if len(w) else UNKNOWN)+'\n基本ステージと混同せず、抵抗突破・出来高・RS・CMF・OBVや日足警戒を補足解説。\n【直近週の新旧比較】\n'+w[['Actual','Close','MA30','MAChange1','Slope','Gap','Resistance12','Support12','WeeklyRVOL','Stage','LegacyStage','StageReason']].tail(26).to_csv(index=False)
     report+='\n【第3方向補助判定】\n'+phase+'\n'+signals.round(3).to_csv(index=False)+'\n【先行業種】\n'+leaders.to_csv(index=False)
     if es is not None: report+='\n【BOX検証】\n'+es.round(3).to_csv(index=False)
     # Both the clipboard and saved ZIP carry the same research request.

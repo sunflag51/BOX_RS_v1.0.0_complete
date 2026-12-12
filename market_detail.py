@@ -21,7 +21,7 @@ def latest_closed(schedule, now, delay=30):
     return pd.Timestamp(closed.index[-1]).date()
 
 
-def weekly_regime(d, sessions):
+def legacy_weekly_regime(d, sessions):
     """1% thresholds are research conventions, not a canonical Weinstein formula."""
     w=weekly(d,sessions).copy()
     w['MA30']=w.Close.rolling(30).mean(); w['Slope']=100*(w.MA30/w.MA30.shift(4)-1)
@@ -44,6 +44,65 @@ def weekly_regime(d, sessions):
         else: label=UNKNOWN
         labels.append(label)
     w['Stage']=labels; w['Prior']=priors; w['Actual']=actual; w['Quality']=complete
+    return w
+
+
+def basic_weekly_regime(d, sessions):
+    """Weinstein-inspired structural candidates, not an exact reproduction.
+    No mandatory 1% thresholds. 1-week MA direction, 4-week context (not a gate),
+    recent crossing of MA and prior trend. Resistance and volume are evidence,
+    not an invented mandatory numerical gate. No future weeks used.
+    """
+    w=weekly(d,sessions).copy()
+    w['MA30']=w.Close.rolling(30).mean()
+    w['Gap']=100*(w.Close/w.MA30-1)
+    w['MAChange1']=100*(w.MA30/w.MA30.shift()-1)
+    last_actual=d.groupby(d.index.to_period('W-FRI')).apply(lambda x:x.index[-1])
+    w['Actual']=[last_actual.loc[t.to_period('W-FRI')] for t in w.index]
+    quality=[]
+    for i,(t,r) in enumerate(w.iterrows()):
+        ok=i>=30 and np.isfinite(r.MAChange1) and np.isfinite(r.Gap)
+        if ok and sessions is not None:
+            need=sessions[(sessions>=w.index[i-30]-pd.Timedelta(days=4))&(sessions<=r.Actual)]
+            ok=len(need)>0 and not len(need.difference(d.index))
+        quality.append(bool(ok))
+    w['Quality']=quality
+    labels=[]; priors=[]; reasons=[]; phase=None
+    for i,(_,r) in enumerate(w.iterrows()):
+        priors.append(phase or '未確認')
+        if not r.Quality or not np.isfinite(r.MAChange1):
+            lab=UNKNOWN; why='確定週または連続履歴不足'; phase=None
+        else:
+            g=float(r.Gap); a=float(r.MAChange1)
+            z=w.Gap.iloc[max(0,i-5):i+1]; crossed=bool(z.min()<=0<=z.max())
+            # Exact flat comparison uses only numerical rounding noise, not a market filter.
+            flat=abs(a)<1e-9
+            if g>0 and a>0:
+                lab=S2; why='週終値が30週線より上、30週線上向き'; phase=S2
+            elif g<0 and a<0:
+                lab=S4; why='週終値が30週線より下、30週線下向き'; phase=S4
+            elif phase==S4 and (flat or (a>=0 and crossed)):
+                lab=S1; why='下降後、30週線の水平化・持ち直し候補'
+            elif phase==S2 and (flat or (a<=0 and crossed)):
+                lab=S3; why='上昇後、30週線の水平化・失速候補'
+            else:
+                lab=UNKNOWN; why='価格と30週線の方向が混在：移行期・チャート確認'
+        labels.append(lab); reasons.append(why)
+    w['Stage']=labels; w['Prior']=priors; w['StageReason']=reasons
+    return w
+
+
+def weekly_regime(d,sessions):
+    """Compatibility API for the archived v2.0.0 research UI."""
+    w=basic_weekly_regime(d,sessions)
+    old=legacy_weekly_regime(d,sessions)
+    w['LegacyStage']=old.Stage.reindex(w.index)
+    w['Slope']=old.Slope.reindex(w.index)
+    w['Resistance12']=w.High.shift().rolling(12).max()
+    w['Support12']=w.Low.shift().rolling(12).min()
+    w['WeeklyRVOL']=w.Volume/w.Volume.shift().rolling(4).mean().replace(0,np.nan)
+    w['ResistanceBreak']=w.Close.gt(w.Resistance12).where(w.Resistance12.notna())
+    w['SupportBreak']=w.Close.lt(w.Support12).where(w.Support12.notna())
     return w
 
 

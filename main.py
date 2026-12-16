@@ -1,4 +1,4 @@
-"""BOX & RS v2.1.2 — basic-only analysis, custom consultation on demand."""
+"""BOX & RS v2.1.3 — basic-only analysis, custom consultation on demand."""
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from io import BytesIO
@@ -20,7 +20,7 @@ from sector_ui import darvas_figure
 from copy_ui import consultation
 from basic_display import display_group, week_items, box_view, plain
 
-VERSION='2.1.2'
+VERSION='2.1.3'
 
 def pack(files):
     b=BytesIO()
@@ -38,8 +38,8 @@ def weekly_chart(w):
     f.update_layout(template='plotly_white',height=460,xaxis_rangeslider_visible=False,margin=dict(l=12,r=12,t=20,b=12),legend=dict(orientation='h'))
     return f
 
-st.set_page_config(page_title='BOX & RS v2.1.2',layout='wide')
-st.title('BOX & RS v2.1.2')
+st.set_page_config(page_title='BOX & RS v2.1.3',layout='wide')
+st.title('BOX & RS v2.1.3')
 st.caption('先人の基本形状候補だけを収集・分類。独自判定は相談文作成時のみ。研究用・自動発注なし。')
 region=st.radio('市場',['米国株','日本株'],horizontal=True)
 japan=region=='日本株'; sectors=JP if japan else US; refs=JP_REFS if japan else US_REFS; benchmark='1306.T' if japan else 'SPY'
@@ -157,6 +157,32 @@ if diag and diag[0]==dk:
     st.dataframe(diag[1],use_container_width=True)
     st.download_button('価格診断CSV',csv(diag[1],True),f'{t}_diagnostic.csv')
 if t not in data: st.warning('価格検査未通過。分割記録だけで解除しません。再分析で有効な調整価格を取得できるまで保留します。')
+st.subheader('独立価格照合・参考ETF（診断専用）')
+st.caption('外部CSVは別の配信元から取得した同一銘柄・同一調整基準の Date,Close 列。出所は利用者が確認。自動修正・保留解除は行いません。')
+external=st.file_uploader('外部価格CSV（選択銘柄）',type=['csv'],key='external'+t)
+source=st.text_input('外部価格の出所・調整基準',key='source'+t)
+comparison=None
+if external and source.strip() and diag and diag[0]==dk:
+    try:
+        from independent_check import compare_prices
+        comparison=compare_prices(diag[1],pd.read_csv(external))
+        st.dataframe(comparison); st.download_button('照合CSV',csv(comparison,True),f'{t}_comparison.csv')
+    except Exception as e: st.error(str(e))
+elif external: st.info('出所を入力し、先に価格・分割情報を確認してください。')
+ref_result=st.session_state.get('reference213')
+if japan and t=='1321.T':
+    if st.button('1330.T 日経225連動ETFの参考判定'):
+        from independent_check import reference
+        rd,rl=reference(yf,asof-timedelta(days=1050),asof+timedelta(days=1),expected,sessions)
+        rt=None
+        if rd is not None:
+            rm=pd.DataFrame([dict(ticker='1330.T',name='日経225連動ETF（参考）',sector='1330.T',source_date='ETF指定',weight=None)])
+            rt,_,_=evaluate(rm,{'1330.T':rd},{},expected,sessions)
+        ref_result=(dk,rt,rl); st.session_state['reference213']=ref_result
+    if ref_result and ref_result[0]==dk:
+        st.caption('別銘柄・同じ配信元の参考判定。1321.Tの独立照合や代替価格ではありません。')
+        st.dataframe(pd.DataFrame(ref_result[2]))
+        if ref_result[1] is not None: st.dataframe(ref_result[1])
 st.header('④ ChatGPTへ相談・保存')
 st.caption('独自判定はここで相談文を作成したときだけ計算します。基本結果・分類・保存CSVを変更しません。')
 choice=st.radio('相談範囲',['選択銘柄','全件（20件ずつ）'],horizontal=True)
@@ -172,6 +198,10 @@ if st.button('相談文を作成（基本＋独自比較）'):
     if choice=='選択銘柄' and t in data:
         text+='\n【実際の日足・直近40本】\n'+data[t].tail(40).to_csv()
         if t in boxes: text+='\n【固定BOX履歴】\n'+boxes[t].tail(40).to_csv()
+    if choice=='選択銘柄' and comparison is not None: text+='\n【外部CSV照合・出所自己申告】'+source+'\n'+comparison.to_csv()
+    if choice=='選択銘柄' and ref_result and ref_result[0]==dk:
+        text+='\n【別ETF参考・同一配信元】\n'+pd.DataFrame(ref_result[2]).to_csv(index=False)
+        if ref_result[1] is not None: text+=ref_result[1].to_csv(index=False)
     st.session_state['copy_result']=(ck,text)
 cr=st.session_state.get('copy_result')
 if cr and cr[0]==ck: consultation(st,'相談用コピー',cr[1],'ChatGPTへ貼り付け。基本判定と独自判定を別に解説')
@@ -179,4 +209,4 @@ files={'basic.csv':csv(table),'stage_counts.csv':csv(a,True),'box_counts.csv':cs
 for ticker,d in data.items(): files['prices/'+ticker+'.csv']=csv(d,True)
 for ticker,w in weeks.items(): files['weekly/'+ticker+'.csv']=csv(w,True)
 for ticker,h in boxes.items(): files['boxes/'+ticker+'.csv']=csv(h,True)
-st.download_button('基本分析・価格履歴ZIP保存',pack(files),f'box212_basic_{expected.date()}.zip')
+st.download_button('基本分析・価格履歴ZIP保存',pack(files),f'box213_basic_{expected.date()}.zip')

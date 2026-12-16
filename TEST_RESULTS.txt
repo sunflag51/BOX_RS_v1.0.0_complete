@@ -1,7 +1,3 @@
-BOX & RS v2.1.1 — Japanese display and warning clarification
-python -m compileall -q . : OK
-python -m unittest discover -q : Ran 116 tests, OK
-106 existing tests + 10 presentation regression tests (SPY supplied row; intraday and closing boundaries; reference floor; confirmation day; ambiguous order; missing data; MA change and no mutation).
-Core calculation modules, basic/consultation separation, CSV schema and raw classification names preserved.
-Pandas emits nonfatal FutureWarnings from older tests.
-Not tested: live price API, Streamlit browser/iPhone (Streamlit, yfinance and market calendar packages unavailable here), investment performance. SPY display tested with supplied row, not an independent price replay.
+v2.1.2: python -m compileall -q . 成功
+python -m unittest discover: 117 tests OK
+オンライン取得・Streamlit実機未検証

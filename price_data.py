@@ -33,8 +33,26 @@ def validate(raw,ticker,start,end,expected,sessions,single=False):
     if len(required)<64 or len(missing):
         raise ValueError(f'直近64取引日の欠損：{len(missing)}日（'+', '.join(str(x.date()) for x in missing[-5:])+')')
     if (d.Close.pct_change().tail(63).abs()>.4).any():
-        raise ValueError('直近64日内に40%超の価格急変（分割等を要確認）')
+        raise ValueError('直近64日内に40%超の価格急変（分割等を要確認）：'+jump_details(d))
     return d
+
+
+def jump_details(d):
+    changes=d.Close.pct_change().tail(63)
+    return ' / '.join(f'{day.date()} 前日 {d.Close.shift().loc[day]:.4f} → {d.Close.loc[day]:.4f} ({rate:+.2%})' for day,rate in changes[changes.abs()>.4].items())
+
+
+def diagnose_actions(yf,ticker,start,end,expected,sessions):
+    """Same-provider evidence only. Never changes or rescales analysis prices."""
+    raw=yf.Ticker(ticker).history(start=str(start),end=str(end),interval='1d',auto_adjust=False,repair=False,actions=True,timeout=15,raise_errors=True)
+    raw=raw.copy(); raw.index=pd.to_datetime(raw.index).tz_localize(None).normalize()
+    raw=raw.sort_index().loc[:expected]
+    if raw.empty: raise ValueError('診断価格なし')
+    cols=[c for c in ['Close','Adj Close','Stock Splits','Dividends'] if c in raw]
+    out=raw[cols].copy()
+    for c in ['Close','Adj Close']:
+        if c in out: out[c+' 前日']=out[c].shift(); out[c+' 変化率%']=out[c].pct_change(fill_method=None)*100
+    return out.tail(65)
 
 
 def individual(yf,ticker,start,end,expected,sessions,log):

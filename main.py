@@ -1,4 +1,4 @@
-"""BOX & RS v2.1.4 — basic-only analysis, custom consultation on demand."""
+"""BOX & RS v2.1.5 — basic-only analysis, custom consultation on demand."""
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from io import BytesIO
@@ -21,7 +21,7 @@ from copy_ui import consultation
 from reference214 import needs_reference, fetch_reference, reference_text
 from basic_display import display_group, week_items, box_view, plain
 
-VERSION='2.1.4'
+VERSION='2.1.5'
 
 def pack(files):
     b=BytesIO()
@@ -39,9 +39,9 @@ def weekly_chart(w):
     f.update_layout(template='plotly_white',height=460,xaxis_rangeslider_visible=False,margin=dict(l=12,r=12,t=20,b=12),legend=dict(orientation='h'))
     return f
 
-st.set_page_config(page_title='BOX & RS v2.1.4',layout='wide')
-st.title('BOX & RS v2.1.4')
-st.caption('先人の基本形状候補だけを収集・分類。独自判定は相談文作成時のみ。研究用・自動発注なし。')
+st.set_page_config(page_title='BOX & RS v2.1.5',layout='wide')
+st.title('BOX & RS v2.1.5')
+st.caption('先人の基本形状候補と独自研究（④相談・⑤先物回復監視）を分離。研究用・自動発注なし。')
 region=st.radio('市場',['米国株','日本株'],horizontal=True)
 japan=region=='日本株'; sectors=JP if japan else US; refs=JP_REFS if japan else US_REFS; benchmark='1306.T' if japan else 'SPY'
 now=datetime.now(ZoneInfo('Asia/Tokyo' if japan else 'America/New_York')); today=now.date(); cal=mcal.get_calendar('JPX' if japan else 'NYSE')
@@ -58,7 +58,7 @@ raw=upload.getvalue() if upload else None
 key=(region,str(expected),mode,tuple(chosen),hashlib.sha256(raw).hexdigest() if raw else '')
 st.caption(f'株価基準日 {expected.date()}（取引所終了30分後から対象）。株価は調整価格、基本検査のみ・独立照合なし。')
 if st.button('① 分析する',type='primary',disabled=mode=='業種内の全構成株' and not chosen):
-    st.session_state.pop('basic_result',None); st.session_state.pop('copy_result',None)
+    st.session_state.pop('basic_result',None); st.session_state.pop('copy_result',None); st.session_state.pop('recovery215',None)
     issues=[]; omitted=[]; parts=[]
     if mode=='市場・全セクター':
         for t,n in {**refs,**sectors}.items(): parts.append(pd.DataFrame([dict(ticker=t,name=n,sector=t,source_date='ETF指定',weight=None)]))
@@ -97,6 +97,8 @@ if st.button('① 分析する',type='primary',disabled=mode=='業種内の全�
         with st.spinner('1330.T 参考判定を取得中'):
             st.session_state['reference214']=(key,fetch_reference(yf,asof-timedelta(days=1050),asof+timedelta(days=1),expected,sessions))
 result=st.session_state.get('basic_result')
+from futures215_ui import render as render_futures215
+render_futures215(st,yf,mcal,region,sectors,benchmark,expected,sessions,result,key,latest)
 if not result or result[0]!=key: st.stop()
 _,table,weeks,boxes,data,issues,omitted,log=result
 def sector_label(t): return f'{t} ｜ {sectors.get(t,refs.get(t,t))}'
@@ -213,4 +215,4 @@ if ref_current is not None:
 for ticker,d in data.items(): files['prices/'+ticker+'.csv']=csv(d,True)
 for ticker,w in weeks.items(): files['weekly/'+ticker+'.csv']=csv(w,True)
 for ticker,h in boxes.items(): files['boxes/'+ticker+'.csv']=csv(h,True)
-st.download_button('基本分析・価格履歴ZIP保存',pack(files),f'box214_basic_{expected.date()}.zip')
+st.download_button('基本分析・価格履歴ZIP保存',pack(files),f'box215_basic_{expected.date()}.zip')

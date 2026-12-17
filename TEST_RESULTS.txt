@@ -1,7 +1,5 @@
-........................................................................................................
-----------------------------------------------------------------------
-Ran 122 tests in 4.860s
-
-OK
-
-Live provider / browser UI not tested.
+v2.1.5
+Existing suite: 122 passed (unittest discover before adding new tests).
+New futures/recovery suite: 9 passed (unittest test_futures215).
+Python compileall: passed.
+Live data, Streamlit UI, real market calendar integration and iPhone clipboard not tested; dependencies unavailable in test environment.

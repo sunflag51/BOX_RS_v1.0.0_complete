@@ -1,4 +1,4 @@
-"""BOX & RS v2.1.5 — basic-only analysis, custom consultation on demand."""
+"""BOX & RS v2.1.7 — basic-only analysis, custom consultation on demand."""
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from io import BytesIO
@@ -21,7 +21,7 @@ from copy_ui import consultation
 from reference214 import needs_reference, fetch_reference, reference_text
 from basic_display import display_group, week_items, box_view, plain
 
-VERSION='2.1.5'
+VERSION='2.1.7'
 
 def pack(files):
     b=BytesIO()
@@ -39,29 +39,50 @@ def weekly_chart(w):
     f.update_layout(template='plotly_white',height=460,xaxis_rangeslider_visible=False,margin=dict(l=12,r=12,t=20,b=12),legend=dict(orientation='h'))
     return f
 
-st.set_page_config(page_title='BOX & RS v2.1.5',layout='wide')
-st.title('BOX & RS v2.1.5')
+st.set_page_config(page_title='BOX & RS v2.1.7',layout='wide')
+st.title('BOX & RS v2.1.7')
 st.caption('先人の基本形状候補と独自研究（④相談・⑤先物回復監視）を分離。研究用・自動発注なし。')
+st.markdown('**00 操作案内**：03 銘柄指定 → 01 分析 → 07 取得確認 → 06 銘柄選択 → 08 相談文作成 → 09 コピー（11 TXT保存も可）。02 基本結果、31 BOXチャート、10 全データZIP保存。')
 region=st.radio('市場',['米国株','日本株'],horizontal=True)
 japan=region=='日本株'; sectors=JP if japan else US; refs=JP_REFS if japan else US_REFS; benchmark='1306.T' if japan else 'SPY'
 now=datetime.now(ZoneInfo('Asia/Tokyo' if japan else 'America/New_York')); today=now.date(); cal=mcal.get_calendar('JPX' if japan else 'NYSE')
 latest=latest_closed(cal.schedule(start_date=today-timedelta(days=20),end_date=today),now)
 asof=st.date_input('基準日（確定日足）',latest,max_value=latest,key='asof'+region)
 sessions=cal.valid_days(start_date=asof-timedelta(days=1100),end_date=asof+timedelta(days=10)).tz_localize(None).normalize(); expected=sessions[sessions<=pd.Timestamp(asof)][-1]
-mode=st.radio('分析対象',['市場・全セクター','業種内の全構成株'],horizontal=True)
+mode=st.radio('分析対象',['市場・全セクター','業種内の全構成株','個別銘柄を直接指定'],horizontal=True)
 chosen=[]; upload=None
 if mode=='業種内の全構成株':
     chosen=st.multiselect('対象業種（全選択可）',list(sectors),default=['1626.T' if japan else 'XLC'],format_func=lambda t:f'{t} {sectors[t]}')
     upload=st.file_uploader('構成銘柄CSV（任意：ticker,name,sector,source_date,weight）',type=['csv'])
     st.caption('CSVなし：米国は公式ETF保有一覧、日本はJPX全内国株17業種分類。日本はETF実保有一覧ではありません。全業種は処理負荷が大きいため1業種ずつ推奨。')
+direct=None
+if mode=='個別銘柄を直接指定':
+    watch=pd.read_csv('japan_watchlist.csv' if japan else 'us_watchlist.csv',dtype=str)
+    watch=watch[watch.sector.isin(sectors)].drop_duplicates('ticker')
+    opts=['手入力']+watch.ticker.tolist()
+    names_watch=watch.set_index('ticker').name.to_dict()
+    pick=st.selectbox('03 銘柄指定',opts,index=opts.index('8058.T') if '8058.T' in opts else 0,format_func=lambda x:f'{x} ｜ {names_watch[x]}' if x in names_watch else x,key='direct_pick'+region)
+    if pick=='手入力':
+        ticker=st.text_input('銘柄コード',key='direct_ticker'+region).strip().upper()
+        if japan and ticker.isdigit(): ticker+='.T'
+        name=st.text_input('銘柄名',key='direct_name'+region).strip()
+        sec=st.selectbox('所属業種（確認して選択）',list(sectors),format_func=lambda x:f'{x} ｜ {sectors[x]}',key='direct_sec'+region)
+    else:
+        row=watch[watch.ticker==pick].iloc[0]; ticker,name,sec=row.ticker,row['name'],row.sector
+    import re
+    if re.fullmatch(r'[A-Z0-9.\-]+',ticker) and name and sec in sectors:
+        direct=dict(ticker=ticker,name=name,sector=sec,source_date='登録一覧・利用者指定（未照合）',weight=None); chosen=[sec]
+        st.info(f'対象：{ticker} ｜ {name} ／ {sectors[sec]}')
 raw=upload.getvalue() if upload else None
-key=(region,str(expected),mode,tuple(chosen),hashlib.sha256(raw).hexdigest() if raw else '')
+key=(region,str(expected),mode,tuple(chosen),tuple(direct.items()) if direct else (),hashlib.sha256(raw).hexdigest() if raw else '')
 st.caption(f'株価基準日 {expected.date()}（取引所終了30分後から対象）。株価は調整価格、基本検査のみ・独立照合なし。')
-if st.button('① 分析する',type='primary',disabled=mode=='業種内の全構成株' and not chosen):
+if st.button('01 分析する',type='primary',disabled=(mode=='業種内の全構成株' and not chosen) or (mode=='個別銘柄を直接指定' and direct is None)):
     st.session_state.pop('basic_result',None); st.session_state.pop('copy_result',None); st.session_state.pop('recovery215',None)
     issues=[]; omitted=[]; parts=[]
     if mode=='市場・全セクター':
         for t,n in {**refs,**sectors}.items(): parts.append(pd.DataFrame([dict(ticker=t,name=n,sector=t,source_date='ETF指定',weight=None)]))
+    elif direct is not None:
+        parts.append(pd.DataFrame([direct]))
     else:
         try:
             if raw:
@@ -99,10 +120,12 @@ if st.button('① 分析する',type='primary',disabled=mode=='業種内の全�
 result=st.session_state.get('basic_result')
 from futures215_ui import render as render_futures215
 render_futures215(st,yf,mcal,region,sectors,benchmark,expected,sessions,result,key,latest)
-if not result or result[0]!=key: st.stop()
+if not result or result[0]!=key:
+    st.info('07 取得状況：現在の条件は未分析です。01 分析するを押してください。')
+    st.stop()
 _,table,weeks,boxes,data,issues,omitted,log=result
 def sector_label(t): return f'{t} ｜ {sectors.get(t,refs.get(t,t))}'
-st.header('② 基本判定の結果')
+st.header('02 基本判定の結果')
 if issues: st.warning('構成一覧の取得不足：'+str(issues))
 if mode=='業種内の全構成株' and any(str(v)!=str(expected.date()) for v in table.source_date): st.warning('構成一覧日と株価基準日は別です。過去当時の構成とは限りません。')
 st.caption('対象 '+str(len(table))+'件／非株式等除外 '+str(len(omitted))+'件。判定保留・比較不可も表示します。')
@@ -117,8 +140,15 @@ view['sector']=view['sector'].map(sector_label)
 view['darvas_final_group']=view['darvas_final_group'].map(display_group)
 st.dataframe(view.rename(columns=labels).round(3),hide_index=True,use_container_width=True)
 st.caption('ステージは30週線と価格による形状候補。原典の抵抗・支持・出来高・市場・業種・相対強さの裁量判断は別途確認。BOXは日足近似の固定境界。実注文の約定を保証しません。')
-st.header('③ 個別グラフ')
-choices=table.ticker.unique().tolist(); names=table.drop_duplicates('ticker').set_index('ticker').name.to_dict(); t=st.selectbox('銘柄',choices,format_func=lambda x:f'{x} ｜ {names.get(x,x)}')
+st.header('06 個別銘柄一覧・グラフ')
+with st.expander('07 データ取得状況を確認',expanded=True):
+    status=table[['ticker','name','date','reason']].copy()
+    status['取得状況']=status.ticker.map(lambda x:'取得済み・価格検査通過' if x in data and not data[x].empty and data[x].index[-1]==expected else '取得不可・価格検査未通過')
+    status['週足']=status.ticker.map(lambda x:'あり' if x in weeks and len(weeks[x]) else 'なし')
+    status['BOX履歴']=status.ticker.map(lambda x:'あり' if x in boxes and len(boxes[x]) else 'なし')
+    st.dataframe(status.rename(columns={'ticker':'コード','name':'名称','date':'株価日','reason':'理由'}),hide_index=True)
+    st.caption('一覧にない銘柄は今回の個別分析対象外。直接指定して01を押してください。')
+choices=table.ticker.unique().tolist(); names=table.drop_duplicates('ticker').set_index('ticker').name.to_dict(); t=st.selectbox('06 相談する銘柄',choices,format_func=lambda x:f'{x} ｜ {names.get(x,x)}')
 part=table[table.ticker==t]
 r=part.iloc[0]
 unit='円' if japan else '米ドル'
@@ -145,6 +175,7 @@ if t in weeks and len(weeks[t]):
     st.plotly_chart(weekly_chart(weeks[t].tail(60)),use_container_width=True)
     with st.expander('週別の基本ステージ履歴'):
         st.dataframe(weeks[t][['Actual','Close','MA30','MAChange1','Stage','StageReason']].tail(60).rename(columns={'Actual':'確定週日付','Close':'週終値','MA30':'30週線','MAChange1':'30週線1週変化%','Stage':'基本ステージ候補','StageReason':'判定理由'}).round(4),hide_index=True)
+st.subheader('31 固定BOXチャート')
 if t in boxes:
     st.plotly_chart(darvas_figure(boxes[t].tail(100)),use_container_width=True)
 else: st.info('固定BOXグラフなし（比較不可の場合もあります）。')
@@ -188,16 +219,21 @@ if ref_current is not None:
     st.dataframe(pd.DataFrame(ref_current[1]))
     if ref_current[0] is not None: st.dataframe(ref_current[0])
     else: st.warning('参考判定も取得不可')
-st.header('④ ChatGPTへ相談・保存')
+st.header('08 ChatGPTへ相談・保存')
 st.caption('独自判定はここで相談文を作成したときだけ計算します。基本結果・分類・保存CSVを変更しません。')
+topic=st.radio('08 相談テーマ',['総合','週足・ステージ','固定BOX・突破','市場・業種との比較','価格品質・取得確認'],horizontal=True)
 choice=st.radio('相談範囲',['選択銘柄','全件（20件ずつ）'],horizontal=True)
 block=st.selectbox('分割番号',list(range((len(table)+19)//20)),format_func=lambda i:f'{i+1}/{(len(table)+19)//20}') if choice.startswith('全件') else 0
 p=part if choice=='選択銘柄' else table.iloc[block*20:(block+1)*20]
-ck=(key,choice,block,t if choice=='選択銘柄' else '')
-if st.button('相談文を作成（基本＋独自比較）'):
+ck=(key,choice,block,t if choice=='選択銘柄' else '',topic)
+if st.button('08 相談文を作成（基本＋独自比較）'):
     from consult_only import payload
     header=f'【BOX & RS v{VERSION}】{region}｜{expected.date()}｜調整株価・独立照合なし\n一覧不足={issues}／非株式除外={len(omitted)}\n構成一覧日と株価日を区別。\n旧警戒分類「警戒・下方向／参考床割れ」は下降方向だけでも成立。実際の床割れはdarvas_status・darvas_intraday・価格で区別。\n【基本件数】\n'+a.rename(index=sector_label).to_csv()+'\n'+b.rename(index=sector_label).to_csv()
     text=payload(p,data,benchmark,sessions,header)
+    from evidence217 import evidence
+    text+='\n【相談テーマ】'+topic+'\n【追加確認資料・基本判定には不使用】\n'+evidence(p,data,weeks,boxes,benchmark).to_csv(index=False,float_format='%.5f')
+    text+='\n【解説依頼】基本判定と相談上の見立てを分け、未取得・不足は明記。12週・252日・出来高比較期間は研究用の目安で原典の固定条件ではない。次に必要な操作を番号で案内：03 銘柄指定、01 分析、07 取得確認、06 銘柄選択、08 相談文作成、09 コピー、10 ZIP保存、11 TXT保存、31 BOXチャート。'
+    if choice=='選択銘柄' and t in weeks: text+='\n【確定週足・直近40週】\n'+weeks[t].tail(40).to_csv()
     text+='\n【価格取得診断】\n'+pd.DataFrame([row for row in log if row.get('ticker') in set(p.ticker)]).to_csv(index=False)
     if choice=='選択銘柄' and diag and diag[0]==dk: text+='\n【同一配信元の価格・分割診断】\n'+diag[1].to_csv()
     if choice=='選択銘柄' and t in data:
@@ -207,7 +243,9 @@ if st.button('相談文を作成（基本＋独自比較）'):
     text+=reference_text(ref_current)
     st.session_state['copy_result']=(ck,text)
 cr=st.session_state.get('copy_result')
-if cr and cr[0]==ck: consultation(st,'相談用コピー',cr[1],'ChatGPTへ貼り付け。基本判定と独自判定を別に解説')
+if cr and cr[0]==ck: consultation(st,'09 相談用コピー',cr[1],'ChatGPTへ貼り付け。基本判定と独自判定を別に解説')
+if cr and cr[0]==ck:
+    st.download_button('11 相談文TXT保存',cr[1].encode('utf-8-sig'),f'consult_{t}_{expected.date()}.txt')
 files={'basic.csv':csv(table),'stage_counts.csv':csv(a,True),'box_counts.csv':csv(b,True),'price_log.csv':csv(pd.DataFrame(log)),'source_issues.csv':csv(pd.DataFrame(issues,columns=['sector','reason'])),'excluded.csv':csv(pd.DataFrame(omitted,columns=['sector','name'])),'readme.txt':f'v{VERSION} {region} {expected.date()}｜基本判定のみ、調整株価・独立照合なし。旧警戒分類は下降方向だけでも成立し、床割れの発生を意味しません。画面の日本語表示のみ変更、CSV分類名は互換性のため維持。'}
 if ref_current is not None:
     files['reference_1330/price_log.csv']=csv(pd.DataFrame(ref_current[1]))
@@ -215,4 +253,4 @@ if ref_current is not None:
 for ticker,d in data.items(): files['prices/'+ticker+'.csv']=csv(d,True)
 for ticker,w in weeks.items(): files['weekly/'+ticker+'.csv']=csv(w,True)
 for ticker,h in boxes.items(): files['boxes/'+ticker+'.csv']=csv(h,True)
-st.download_button('基本分析・価格履歴ZIP保存',pack(files),f'box215_basic_{expected.date()}.zip')
+st.download_button('10 基本分析・価格履歴ZIP保存',pack(files),f'box217_basic_{expected.date()}.zip')

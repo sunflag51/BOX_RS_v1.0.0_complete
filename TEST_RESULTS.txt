@@ -1,1 +1,1 @@
-v2.1.7: 131 existing tests passed; main.py and evidence217.py compile. Live UI and price retrieval not tested.
+v2.1.8: 131 existing unittest tests passed. All Python files compile. Chart payload tests and JavaScript syntax check passed. Live Streamlit, external data and iPhone not tested.

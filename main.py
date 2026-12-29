@@ -1,4 +1,4 @@
-"""BOX & RS v2.1.7 — basic-only analysis, custom consultation on demand."""
+"""BOX & RS v2.1.8 — basic-only analysis, custom consultation on demand."""
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from io import BytesIO
@@ -17,11 +17,13 @@ from price_data import acquire, diagnose_actions
 from darvas_final import nonstock,BREAK,HIGHER,EXCLUDED
 from basic_core import evaluate,counts
 from sector_ui import darvas_figure
+from mobile_chart218 import chart_html
+from streamlit.components.v1 import html as embed_chart
 from copy_ui import consultation
 from reference214 import needs_reference, fetch_reference, reference_text
 from basic_display import display_group, week_items, box_view, plain
 
-VERSION='2.1.7'
+VERSION='2.1.8'
 
 def pack(files):
     b=BytesIO()
@@ -39,8 +41,8 @@ def weekly_chart(w):
     f.update_layout(template='plotly_white',height=460,xaxis_rangeslider_visible=False,margin=dict(l=12,r=12,t=20,b=12),legend=dict(orientation='h'))
     return f
 
-st.set_page_config(page_title='BOX & RS v2.1.7',layout='wide')
-st.title('BOX & RS v2.1.7')
+st.set_page_config(page_title='BOX & RS v2.1.8',layout='wide')
+st.title('BOX & RS v2.1.8')
 st.caption('先人の基本形状候補と独自研究（④相談・⑤先物回復監視）を分離。研究用・自動発注なし。')
 st.markdown('**00 操作案内**：03 銘柄指定 → 01 分析 → 07 取得確認 → 06 銘柄選択 → 08 相談文作成 → 09 コピー（11 TXT保存も可）。02 基本結果、31 BOXチャート、10 全データZIP保存。')
 region=st.radio('市場',['米国株','日本株'],horizontal=True)
@@ -172,12 +174,17 @@ st.info(v['summary'])
 st.caption('当日の未発生は過去に一度も割れていないという意味ではありません。警戒分類は下降方向だけでも成立します。')
 st.caption('独自ステージ・日足補助判定・CMF等は④の相談文作成時のみ計算します。基本判定を上書きしません。')
 if t in weeks and len(weeks[t]):
-    st.plotly_chart(weekly_chart(weeks[t].tail(60)),use_container_width=True)
+    embed_chart(chart_html(weeks[t],unit,weekly=True),height=620,scrolling=True)
+    with st.expander('従来の週足チャート（比較用）'):
+        st.plotly_chart(weekly_chart(weeks[t].tail(60)),use_container_width=True)
     with st.expander('週別の基本ステージ履歴'):
         st.dataframe(weeks[t][['Actual','Close','MA30','MAChange1','Stage','StageReason']].tail(60).rename(columns={'Actual':'確定週日付','Close':'週終値','MA30':'30週線','MAChange1':'30週線1週変化%','Stage':'基本ステージ候補','StageReason':'判定理由'}).round(4),hide_index=True)
 st.subheader('31 固定BOXチャート')
-if t in boxes:
-    st.plotly_chart(darvas_figure(boxes[t].tail(100)),use_container_width=True)
+if t in boxes and len(boxes[t]):
+    embed_chart(chart_html(boxes[t],unit),height=620,scrolling=True)
+    st.caption('表示のみ変更。固定BOXは確定日以後・突破当日まで。表示期間は営業日数で、判定計算期間とは別です。')
+    with st.expander('従来の固定BOXチャート（比較用）'):
+        st.plotly_chart(darvas_figure(boxes[t].tail(100)),use_container_width=True)
 else: st.info('固定BOXグラフなし（比較不可の場合もあります）。')
 st.header('価格品質・分割診断')
 selected_log=pd.DataFrame([row for row in log if row.get('ticker')==t])
@@ -253,4 +260,4 @@ if ref_current is not None:
 for ticker,d in data.items(): files['prices/'+ticker+'.csv']=csv(d,True)
 for ticker,w in weeks.items(): files['weekly/'+ticker+'.csv']=csv(w,True)
 for ticker,h in boxes.items(): files['boxes/'+ticker+'.csv']=csv(h,True)
-st.download_button('10 基本分析・価格履歴ZIP保存',pack(files),f'box217_basic_{expected.date()}.zip')
+st.download_button('10 基本分析・価格履歴ZIP保存',pack(files),f'box218_basic_{expected.date()}.zip')

@@ -1,9 +1,10 @@
-"""BOX & RS v2.1.8 — basic-only analysis, custom consultation on demand."""
+"""BOX & RS v2.1.9 — basic-only analysis, custom consultation on demand."""
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from io import BytesIO
 import zipfile
 import hashlib
+import re
 import pandas as pd
 import streamlit as st
 import yfinance as yf
@@ -23,7 +24,7 @@ from copy_ui import consultation
 from reference214 import needs_reference, fetch_reference, reference_text
 from basic_display import display_group, week_items, box_view, plain
 
-VERSION='2.1.8'
+VERSION='2.1.9'
 
 def pack(files):
     b=BytesIO()
@@ -41,8 +42,8 @@ def weekly_chart(w):
     f.update_layout(template='plotly_white',height=460,xaxis_rangeslider_visible=False,margin=dict(l=12,r=12,t=20,b=12),legend=dict(orientation='h'))
     return f
 
-st.set_page_config(page_title='BOX & RS v2.1.8',layout='wide')
-st.title('BOX & RS v2.1.8')
+st.set_page_config(page_title='BOX & RS v2.1.9',layout='wide')
+st.title('BOX & RS v2.1.9')
 st.caption('先人の基本形状候補と独自研究（④相談・⑤先物回復監視）を分離。研究用・自動発注なし。')
 st.markdown('**00 操作案内**：03 銘柄指定 → 01 分析 → 07 取得確認 → 06 銘柄選択 → 08 相談文作成 → 09 コピー（11 TXT保存も可）。02 基本結果、31 BOXチャート、10 全データZIP保存。')
 region=st.radio('市場',['米国株','日本株'],horizontal=True)
@@ -60,21 +61,27 @@ if mode=='業種内の全構成株':
 direct=None
 if mode=='個別銘柄を直接指定':
     watch=pd.read_csv('japan_watchlist.csv' if japan else 'us_watchlist.csv',dtype=str)
-    watch=watch[watch.sector.isin(sectors)].drop_duplicates('ticker')
-    opts=['手入力']+watch.ticker.tolist()
+    st.markdown('**03 銘柄指定：所属業種 → 銘柄選択**')
+    sec=st.selectbox('所属業種（先に選択）',list(sectors),index=list(sectors).index('1629.T' if japan else 'XLK'),format_func=lambda x:f'{x} ｜ {sectors[x]}',key='direct_sec219_'+region)
+    watch=watch.loc[watch.sector.eq(sec)].dropna(subset=['ticker','name']).drop_duplicates('ticker')
     names_watch=watch.set_index('ticker').name.to_dict()
-    pick=st.selectbox('03 銘柄指定',opts,index=opts.index('8058.T') if '8058.T' in opts else 0,format_func=lambda x:f'{x} ｜ {names_watch[x]}' if x in names_watch else x,key='direct_pick'+region)
+    st.caption(f'{sectors[sec]}：登録済み主要銘柄候補 {len(watch)} 件。時価総額順位・最新の全構成銘柄一覧ではありません。')
+    if not watch.empty:
+        with st.expander('主要銘柄コード・名称一覧',expanded=True):
+            st.dataframe(watch[['ticker','name']].rename(columns={'ticker':'銘柄コード','name':'銘柄名'}),hide_index=True,use_container_width=True)
+    opts=['選択してください','手入力']+watch.ticker.tolist()
+    pick=st.selectbox('03 銘柄指定（コード・名称で検索）',opts,format_func=lambda x:f'{x} ｜ {names_watch[x]}' if x in names_watch else x,key='direct_pick219_'+region+'_'+sec)
+    ticker=name=''
     if pick=='手入力':
-        ticker=st.text_input('銘柄コード',key='direct_ticker'+region).strip().upper()
+        ticker=st.text_input('銘柄コード',key='direct_ticker219_'+region+'_'+sec).strip().upper()
         if japan and ticker.isdigit(): ticker+='.T'
-        name=st.text_input('銘柄名',key='direct_name'+region).strip()
-        sec=st.selectbox('所属業種（確認して選択）',list(sectors),format_func=lambda x:f'{x} ｜ {sectors[x]}',key='direct_sec'+region)
-    else:
-        row=watch[watch.ticker==pick].iloc[0]; ticker,name,sec=row.ticker,row['name'],row.sector
-    import re
+        name=st.text_input('銘柄名',key='direct_name219_'+region+'_'+sec).strip()
+    elif pick in names_watch:
+        ticker,name=pick,names_watch[pick]
     if re.fullmatch(r'[A-Z0-9.\-]+',ticker) and name and sec in sectors:
         direct=dict(ticker=ticker,name=name,sector=sec,source_date='登録一覧・利用者指定（未照合）',weight=None); chosen=[sec]
         st.info(f'対象：{ticker} ｜ {name} ／ {sectors[sec]}')
+
 raw=upload.getvalue() if upload else None
 key=(region,str(expected),mode,tuple(chosen),tuple(direct.items()) if direct else (),hashlib.sha256(raw).hexdigest() if raw else '')
 st.caption(f'株価基準日 {expected.date()}（取引所終了30分後から対象）。株価は調整価格、基本検査のみ・独立照合なし。')
@@ -260,4 +267,4 @@ if ref_current is not None:
 for ticker,d in data.items(): files['prices/'+ticker+'.csv']=csv(d,True)
 for ticker,w in weeks.items(): files['weekly/'+ticker+'.csv']=csv(w,True)
 for ticker,h in boxes.items(): files['boxes/'+ticker+'.csv']=csv(h,True)
-st.download_button('10 基本分析・価格履歴ZIP保存',pack(files),f'box218_basic_{expected.date()}.zip')
+st.download_button('10 基本分析・価格履歴ZIP保存',pack(files),f'box219_basic_{expected.date()}.zip')

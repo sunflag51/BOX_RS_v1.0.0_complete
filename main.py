@@ -1,4 +1,4 @@
-"""BOX & RS v2.1.12 — basic-only analysis, custom consultation on demand."""
+"""BOX & RS v2.1.13 — basic-only analysis, custom consultation on demand."""
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from io import BytesIO
@@ -27,7 +27,7 @@ from reference214 import needs_reference, fetch_reference, reference_text
 from basic_display import display_group, week_items, box_view, plain
 from etf_target import SINGLE_ETF_MODE, etf_options, etf_selection
 
-VERSION='2.1.12'
+VERSION='2.1.13'
 
 def pack(files):
     b=BytesIO()
@@ -45,10 +45,10 @@ def weekly_chart(w):
     f.update_layout(template='plotly_white',height=460,xaxis_rangeslider_visible=False,margin=dict(l=12,r=12,t=20,b=12),legend=dict(orientation='h'))
     return f
 
-st.set_page_config(page_title='BOX & RS v2.1.12',layout='wide')
-st.title('BOX & RS v2.1.12')
+st.set_page_config(page_title='BOX & RS v2.1.13',layout='wide')
+st.title('BOX & RS v2.1.13')
 st.caption('先人の基本形状候補と独自研究（④相談・⑤先物回復監視）を分離。研究用・自動発注なし。')
-st.markdown('**00 操作案内**：03 ETFまたは銘柄指定 → 01 分析 → 07 取得確認 → 06 銘柄選択 → 08 相談文作成 → 09 コピー（11 TXT保存も可）。02 基本結果、31 BOXチャート、10 全データZIP保存。')
+st.markdown('**00 操作案内**：03 ETFまたは銘柄指定 → 01 分析 → 07 取得確認 → 06 銘柄選択 → 08 相談文作成 → 09 コピー（11 TXT保存も可）。02 基本結果、31 BOXチャート（31-1 画像コピー・31-2 PNG保存）、10 全データZIP保存。')
 region=st.radio('市場',['米国株','日本株'],horizontal=True)
 japan=region=='日本株'; sectors=JP if japan else US; refs=JP_REFS if japan else US_REFS; benchmark='1306.T' if japan else 'SPY'
 now=datetime.now(ZoneInfo('Asia/Tokyo' if japan else 'America/New_York')); today=now.date(); cal=mcal.get_calendar('JPX' if japan else 'NYSE')
@@ -199,7 +199,7 @@ if t in weeks and len(weeks[t]):
         st.dataframe(weeks[t][['Actual','Close','MA30','MAChange1','Stage','StageReason']].tail(60).rename(columns={'Actual':'確定週日付','Close':'週終値','MA30':'30週線','MAChange1':'30週線1週変化%','Stage':'基本ステージ候補','StageReason':'判定理由'}).round(4),hide_index=True)
 st.subheader('31 BOXチャート（初心者向け）')
 if t in boxes and len(boxes[t]):
-    embed_chart(beginner_chart_html(boxes[t],unit),height=1030,scrolling=True)
+    embed_chart(beginner_chart_html(boxes[t],unit,ticker=t,name=plain(r.get("name"))),height=1150,scrolling=True)
     st.caption('①足元を拡大（候補の両境界がある場合は初期5営業日、それ以外は10営業日）と②大きな流れを切替。紫の破線＝新BOX候補（未確定）、橙枠＝高安の参考範囲、水色＝基本固定BOX。候補は現境界がそろった日以降のみ描画。基本・独自判定の計算には不使用。')
     with st.expander('従来のスマホ固定BOX（比較用）'):
         embed_chart(chart_html(boxes[t],unit),height=620,scrolling=True)
@@ -286,4 +286,4 @@ if ref_current is not None:
 for ticker,d in data.items(): files['prices/'+ticker+'.csv']=csv(d,True)
 for ticker,w in weeks.items(): files['weekly/'+ticker+'.csv']=csv(w,True)
 for ticker,h in boxes.items(): files['boxes/'+ticker+'.csv']=csv(h,True)
-st.download_button('10 基本分析・価格履歴ZIP保存',pack(files),f'box2212_basic_{expected.date()}.zip')
+st.download_button('10 基本分析・価格履歴ZIP保存',pack(files),f'box2213_basic_{expected.date()}.zip')

@@ -1,13 +1,13 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 *{box-sizing:border-box}body{margin:0;background:#fff;color:#16191f;font:14px -apple-system,BlinkMacSystemFont,sans-serif}main{border:1px solid #dce1e8;border-radius:10px;padding:9px;width:100%}nav,.legend{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0}button{font:inherit;background:white;color:#18202c;border:1px solid #cdd4de;border-radius:5px;min-height:36px;padding:4px 9px}nav button[aria-pressed=true]{background:#22334e;color:white}.legend button[aria-pressed=false]{opacity:.5;text-decoration:line-through}canvas{display:block;width:100%;height:350px;touch-action:pan-y}#ohlc,#values,#info{line-height:1.65;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}small{color:#495568}#ohlc{font-weight:bold}
-#modes button[aria-pressed=true]{background:#22334e;color:white}#summary{background:#f7f8fa;border:1px solid #dce1e8;border-radius:6px;padding:8px;line-height:1.55;margin:6px 0;overflow-wrap:anywhere}#candidateStats{color:#6b3895;font-weight:600}#candidateDetail{font-size:13px;color:#34313c}#shortStats{color:#874608}#fixedStats{color:#205e78}#summary strong{font-size:15px}button{min-height:40px}</style></head><body><main><b id="heading"></b><nav id="modes" aria-label="表示方法"></nav><div id="summary"><strong id="latest"></strong><div id="candidateStats"></div><div id="candidateDetail"></div><div id="shortStats"></div><div id="fixedStats"></div><small id="help"></small></div><nav id="ranges" aria-label="表示期間"></nav><div id="ohlc" aria-live="polite"></div><canvas tabindex="0" aria-label="株価・出来高。タップまたは左右キーで足を選択"></canvas><div class="legend"></div><div id="info" aria-live="polite"></div><div id="values"></div><small id="note"></small></main><script>
-const {rows:bars,unit,weekly,candidate}=__DATA__;
+#modes button[aria-pressed=true]{background:#22334e;color:white}#summary{background:#f7f8fa;border:1px solid #dce1e8;border-radius:6px;padding:8px;line-height:1.55;margin:6px 0;overflow-wrap:anywhere}#candidateStats{color:#6b3895;font-weight:600}#candidateDetail{font-size:13px;color:#34313c}#shortStats{color:#874608}#fixedStats{color:#205e78}#summary strong{font-size:15px}button{min-height:40px}#exportActions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}#copyChart{background:#215e97;color:#fff;border-color:#215e97;font-weight:700}#exportStatus{display:block;line-height:1.6;overflow-wrap:anywhere}#exportPreview{display:block;width:100%;height:auto;margin-top:8px;border:1px solid #dce1e8}#exportPreview[hidden]{display:none}</style></head><body><main><b id="heading"></b><nav id="modes" aria-label="表示方法"></nav><div id="summary"><strong id="latest"></strong><div id="candidateStats"></div><div id="candidateDetail"></div><div id="shortStats"></div><div id="fixedStats"></div><small id="help"></small></div><nav id="ranges" aria-label="表示期間"></nav><div id="ohlc" aria-live="polite"></div><canvas tabindex="0" aria-label="株価・出来高。タップまたは左右キーで足を選択"></canvas><div class="legend"></div><div id="info" aria-live="polite"></div><div id="values"></div><small id="note"></small><div id="exportActions"><button type="button" id="copyChart">31-1 チャート画像をコピー</button><button type="button" id="saveChart">31-2 PNG画像を保存</button></div><small id="exportStatus" role="status" aria-live="polite">コピー後、ChatGPTの入力欄に貼り付け。できない場合はPNG保存から画像を添付。</small><img id="exportPreview" hidden alt="保存・長押しコピー用チャート画像"></main><script>
+const {rows:bars,unit,weekly,candidate,ticker="",name=""}=__DATA__;
 const hasCandidate=candidate&&Number.isFinite(candidate.top)&&Number.isFinite(candidate.bottom)&&candidate.top>candidate.bottom;
 const $=s=>document.querySelector(s), canvas=$('canvas'),ctx=canvas.getContext('2d');
 const fmt=v=>Number.isFinite(v)?v.toLocaleString('ja-JP',{maximumFractionDigits:2,minimumFractionDigits:2}):'不明';
 const volume=v=>Number.isFinite(v)?v.toLocaleString('ja-JP',{maximumFractionDigits:0}):'不明';
 let count=hasCandidate?5:10,picked=bars.length-1,showBox=false,showLine=false,showVol=true,focus=true,showCandidate=true,showRange=!hasCandidate;
-$('#heading').textContent='日足・初心者向けBOXチャート（'+unit+'）';
+$('#heading').textContent=[ticker,name].filter(Boolean).join(' ｜ ')+((ticker||name)?' ／ ':'')+'日足・初心者向けBOXチャート（'+unit+'）';
 $('#note').textContent='赤＝陽線、緑＝陰線。橙＝直近の高安参考レンジ（正式BOXではない）。水色＝基本固定BOX。紫破線枠＝新BOX候補（未確定）。灰色破線＝過去の参考床。足をタップすると当日の数値を表示。';
 function button(parent,label,action,color){const e=document.createElement('button');e.type='button';e.textContent=label;e.onclick=action;if(color)e.style.borderBottom='3px solid '+color;parent.append(e);return e;}
 const ranges=new Map();
@@ -65,4 +65,32 @@ function draw(){
  canvas.onclick=select;canvas.onpointermove=e=>{if(e.pointerType==='mouse')select(e)};canvas.onkeydown=e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();picked=Math.max(start,Math.min(bars.length-1,picked+(e.key==='ArrowLeft'?-1:1)));draw();};
 }
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(draw).observe(canvas);else window.addEventListener('resize',draw);draw();
+// Copy/export the current view, including the visible explanatory numbers.
+const statusEl=$('#exportStatus'),preview=$('#exportPreview');
+let previewURL=null;
+function exportCanvas(){
+ if(!canvas.width||canvas.clientWidth<100)throw new Error('チャートがまだ表示されていません');
+ const out=document.createElement('canvas'), w=Math.max(760,canvas.width), margin=24, contentW=w-2*margin;
+ const g=out.getContext('2d'), fs=Math.max(19,Math.round(w/40)), lh=Math.ceil(fs*1.5);
+ const top=[['#heading','#16191f',true],['#latest','#16191f',true],['#candidateStats','#6b3895'],['#candidateDetail','#34313c'],['#shortStats','#874608'],['#fixedStats','#205e78']].map(([id,c,b])=>({t:$(id).textContent,c,b}));
+ top.splice(1,0,{t:'BOX & RS v2.1.13 ｜ '+(focus?'足元を拡大':'大きな流れ')+' ｜ '+Math.min(count,bars.length)+'営業日表示 ｜ 調整株価・独立照合なし',c:'#34313c'});
+ const switches=[...$('.legend').querySelectorAll('button')].map(b=>b.textContent+' '+(b.getAttribute('aria-pressed')==='true'?'ON':'OFF')).join(' ／ ');
+ const bottom=[{t:switches,c:'#34313c'},...['#ohlc','#values','#info','#note'].map(id=>({t:$(id).textContent,c:'#34313c'}))];
+ function lines(items){const result=[];for(const item of items){g.font=(item.b?'bold ':'')+fs+'px sans-serif';let line='';for(const ch of item.t){if(line&&g.measureText(line+ch).width>contentW){result.push({...item,t:line});line='';}line+=ch;}if(line)result.push({...item,t:line});}return result;}
+ const a=lines(top),b=lines(bottom),ch=Math.round(canvas.height*contentW/canvas.width);
+ out.width=w;out.height=margin*2+(a.length+b.length)*lh+ch+24;
+ g.fillStyle='#fff';g.fillRect(0,0,w,out.height);g.textBaseline='top';let y=margin;
+ function write(items){for(const item of items){g.font=(item.b?'bold ':'')+fs+'px sans-serif';g.fillStyle=item.c;g.fillText(item.t,margin,y);y+=lh;}}
+ write(a);y+=12;g.drawImage(canvas,margin,y,contentW,ch);y+=ch+12;write(b);return out;
+}
+function exportBlob(){const out=exportCanvas();return new Promise((resolve,reject)=>out.toBlob(b=>b?resolve(b):reject(new Error('PNG作成失敗')),'image/png'));}
+function showPreview(blob){if(previewURL)URL.revokeObjectURL(previewURL);previewURL=URL.createObjectURL(blob);preview.src=previewURL;preview.hidden=false;}
+function fileName(){return 'BOX_'+(ticker||'chart').replace(/[^A-Za-z0-9._-]/g,'_')+'_'+bars.at(-1).date+'_'+Math.min(count,bars.length)+'d.png';}
+$('#copyChart').onclick=async()=>{
+ let blob;try{blob=exportBlob();blob.catch(()=>{});if(!window.isSecureContext||!navigator.clipboard?.write||!window.ClipboardItem)throw new Error('コピー非対応');
+ // Invoke write during the click, not after awaiting PNG encoding (Safari user activation).
+ await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);statusEl.textContent='画像をコピーしました。ChatGPTの入力欄に貼り付けてください。';
+ }catch(e){statusEl.textContent='直接コピーできませんでした。31-2でPNG保存、または下の画像を長押ししてコピー・保存してください。';try{if(blob)showPreview(await blob);}catch(e){statusEl.textContent='画像作成に失敗しました。チャートを表示し直してください。';}}
+};
+$('#saveChart').onclick=async()=>{try{const blob=await exportBlob();showPreview(blob);const a=document.createElement('a');a.href=previewURL;a.download=fileName();document.body.append(a);a.click();a.remove();statusEl.textContent='PNG保存を開始しました。保存されない場合は下の画像を長押し。ChatGPTの＋から画像を添付してください。';}catch(e){statusEl.textContent='PNG作成に失敗しました。チャートを表示し直してください。';}};
 </script></body></html>

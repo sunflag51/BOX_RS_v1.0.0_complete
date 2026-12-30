@@ -1,4 +1,4 @@
-"""BOX & RS v2.1.13 — basic-only analysis, custom consultation on demand."""
+"""BOX & RS v2.1.14 — basic-only analysis, custom consultation on demand."""
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from io import BytesIO
@@ -26,8 +26,9 @@ from copy_ui import consultation
 from reference214 import needs_reference, fetch_reference, reference_text
 from basic_display import display_group, week_items, box_view, plain
 from etf_target import SINGLE_ETF_MODE, etf_options, etf_selection
+from sector_rank2214 import render as render_sector_rank
 
-VERSION='2.1.13'
+VERSION='2.1.14'
 
 def pack(files):
     b=BytesIO()
@@ -45,10 +46,10 @@ def weekly_chart(w):
     f.update_layout(template='plotly_white',height=460,xaxis_rangeslider_visible=False,margin=dict(l=12,r=12,t=20,b=12),legend=dict(orientation='h'))
     return f
 
-st.set_page_config(page_title='BOX & RS v2.1.13',layout='wide')
-st.title('BOX & RS v2.1.13')
+st.set_page_config(page_title='BOX & RS v2.1.14',layout='wide')
+st.title('BOX & RS v2.1.14')
 st.caption('先人の基本形状候補と独自研究（④相談・⑤先物回復監視）を分離。研究用・自動発注なし。')
-st.markdown('**00 操作案内**：03 ETFまたは銘柄指定 → 01 分析 → 07 取得確認 → 06 銘柄選択 → 08 相談文作成 → 09 コピー（11 TXT保存も可）。02 基本結果、31 BOXチャート（31-1 画像コピー・31-2 PNG保存）、10 全データZIP保存。')
+st.markdown('**00 操作案内**：03 ETFまたは銘柄指定 → 01 分析 → 07 取得確認 → 06 銘柄選択 → 08 相談文作成 → 09 コピー（11 TXT保存も可）。業種内全構成株を選ぶと32 ランキング（01分析後）。02 基本結果、31 BOXチャート（31-1 画像コピー・31-2 PNG保存）、10 全データZIP保存。')
 region=st.radio('市場',['米国株','日本株'],horizontal=True)
 japan=region=='日本株'; sectors=JP if japan else US; refs=JP_REFS if japan else US_REFS; benchmark='1306.T' if japan else 'SPY'
 now=datetime.now(ZoneInfo('Asia/Tokyo' if japan else 'America/New_York')); today=now.date(); cal=mcal.get_calendar('JPX' if japan else 'NYSE')
@@ -58,9 +59,9 @@ sessions=cal.valid_days(start_date=asof-timedelta(days=1100),end_date=asof+timed
 mode=st.radio('分析対象',['市場・全セクター',SINGLE_ETF_MODE,'業種内の全構成株','個別銘柄を直接指定'],horizontal=True)
 chosen=[]; upload=None
 if mode=='業種内の全構成株':
-    chosen=st.multiselect('対象業種（全選択可）',list(sectors),default=['1626.T' if japan else 'XLC'],format_func=lambda t:f'{t} {sectors[t]}')
+    chosen=st.multiselect('対象業種（全選択可）',list(sectors),default=['1626.T' if japan else 'XLK'],format_func=lambda t:f'{t} {sectors[t]}')
     upload=st.file_uploader('構成銘柄CSV（任意：ticker,name,sector,source_date,weight）',type=['csv'])
-    st.caption('CSVなし：米国は公式ETF保有一覧、日本はJPX全内国株17業種分類。日本はETF実保有一覧ではありません。全業種は処理負荷が大きいため1業種ずつ推奨。')
+    st.caption('CSVなし：米国は公式ETF保有一覧、日本はJPX全内国株17業種分類。日本はETF実保有一覧ではありません。全業種は処理負荷が大きいため1業種ずつ推奨。01分析後、32-1で強い銘柄を抽出できます。')
 direct=None
 if mode==SINGLE_ETF_MODE:
     options=etf_options(refs,sectors)
@@ -96,7 +97,7 @@ raw=upload.getvalue() if upload else None
 key=(region,str(expected),mode,tuple(chosen),tuple(direct.items()) if direct else (),hashlib.sha256(raw).hexdigest() if raw else '')
 st.caption(f'株価基準日 {expected.date()}（取引所終了30分後から対象）。株価は調整価格、基本検査のみ・独立照合なし。')
 if st.button('01 分析する',type='primary',disabled=(mode=='業種内の全構成株' and not chosen) or (mode in ('個別銘柄を直接指定',SINGLE_ETF_MODE) and direct is None)):
-    st.session_state.pop('basic_result',None); st.session_state.pop('copy_result',None); st.session_state.pop('recovery215',None)
+    st.session_state.pop('sector_rank2214',None); st.session_state.pop('basic_result',None); st.session_state.pop('copy_result',None); st.session_state.pop('recovery215',None)
     issues=[]; omitted=[]; parts=[]
     if mode=='市場・全セクター':
         for t,n in {**refs,**sectors}.items(): parts.append(pd.DataFrame([dict(ticker=t,name=n,sector=t,source_date='ETF指定',weight=None)]))
@@ -159,7 +160,6 @@ view['sector']=view['sector'].map(sector_label)
 view['darvas_final_group']=view['darvas_final_group'].map(display_group)
 st.dataframe(view.rename(columns=labels).round(3),hide_index=True,use_container_width=True)
 st.caption('ステージは30週線と価格による形状候補。原典の抵抗・支持・出来高・市場・業種・相対強さの裁量判断は別途確認。BOXは日足近似の固定境界。実注文の約定を保証しません。')
-st.header('06 相談対象一覧・グラフ')
 with st.expander('07 データ取得状況を確認',expanded=True):
     status=table[['ticker','name','date','reason']].copy()
     status['取得状況']=status.ticker.map(lambda x:'取得済み・価格検査通過' if x in data and not data[x].empty and data[x].index[-1]==expected else '取得不可・価格検査未通過')
@@ -167,6 +167,9 @@ with st.expander('07 データ取得状況を確認',expanded=True):
     status['BOX履歴']=status.ticker.map(lambda x:'あり' if x in boxes and len(boxes[x]) else 'なし')
     st.dataframe(status.rename(columns={'ticker':'コード','name':'名称','date':'株価日','reason':'理由'}),hide_index=True)
     st.caption('一覧にない銘柄は今回の個別分析対象外。直接指定して01を押してください。')
+if mode=='業種内の全構成株':
+    render_sector_rank(st,table,data,benchmark,expected,sessions,key,sectors,issues,raw,consultation)
+st.header('06 相談対象一覧・グラフ')
 choices=table.ticker.unique().tolist(); names=table.drop_duplicates('ticker').set_index('ticker').name.to_dict(); t=st.selectbox('06 相談する銘柄',choices,format_func=lambda x:f'{x} ｜ {names.get(x,x)}',key='consult_target2211_'+region+'_'+mode)
 if mode==SINGLE_ETF_MODE: st.caption('ETF単独分析のため、選択したETFだけが相談対象です。')
 part=table[table.ticker==t]
@@ -190,7 +193,7 @@ st.table(pd.DataFrame([
 ],columns=['確認項目','数値・状態']).set_index('確認項目'))
 st.info(v['summary'])
 st.caption('当日の未発生は過去に一度も割れていないという意味ではありません。警戒分類は下降方向だけでも成立します。')
-st.caption('独自ステージ・日足補助判定・CMF等は④の相談文作成時のみ計算します。基本判定を上書きしません。')
+st.caption('独自ステージ・日足補助判定・CMF等は④の相談文作成時に計算します。32の独自ランキングでも必要な資金指標を計算します。基本判定を上書きしません。')
 if t in weeks and len(weeks[t]):
     embed_chart(chart_html(weeks[t],unit,weekly=True),height=620,scrolling=True)
     with st.expander('従来の週足チャート（比較用）'):
@@ -247,7 +250,7 @@ if ref_current is not None:
     if ref_current[0] is not None: st.dataframe(ref_current[0])
     else: st.warning('参考判定も取得不可')
 st.header('08 ChatGPTへ相談・保存')
-st.caption('独自判定はここで相談文を作成したときだけ計算します。基本結果・分類・保存CSVを変更しません。')
+st.caption('個別の独自判定はここで相談文を作成したときに計算します。32のランキングは別機能です。基本結果・分類・保存CSVを変更しません。')
 topic=st.radio('08 相談テーマ',['総合','週足・ステージ','固定BOX・突破','市場・業種との比較','価格品質・取得確認'],horizontal=True)
 choice=st.radio('相談範囲',['選択銘柄','全件（20件ずつ）'],horizontal=True)
 block=st.selectbox('分割番号',list(range((len(table)+19)//20)),format_func=lambda i:f'{i+1}/{(len(table)+19)//20}') if choice.startswith('全件') else 0
@@ -261,7 +264,7 @@ if st.button('08 相談文を作成（基本＋独自比較）'):
     text=payload(p,data,benchmark,sessions,header)
     from evidence217 import evidence
     text+='\n【相談テーマ】'+topic+'\n【追加確認資料・基本判定には不使用】\n'+evidence(p,data,weeks,boxes,benchmark).to_csv(index=False,float_format='%.5f')
-    text+='\n【解説依頼】基本判定と相談上の見立てを分け、未取得・不足は明記。12週・252日・出来高比較期間は研究用の目安で原典の固定条件ではない。次に必要な操作を番号で案内：03 銘柄指定、01 分析、07 取得確認、06 銘柄選択、08 相談文作成、09 コピー、10 ZIP保存、11 TXT保存、31 BOXチャート。'
+    text+='\n【解説依頼】基本判定と相談上の見立てを分け、未取得・不足は明記。12週・252日・出来高比較期間は研究用の目安で原典の固定条件ではない。次に必要な操作を番号で案内：03 銘柄指定、01 分析、07 取得確認、06 銘柄選択、08 相談文作成、09 コピー、10 ZIP保存、11 TXT保存、31 BOXチャート、32 セクター内ランキング（全構成株モード）。'
     if choice=='選択銘柄' and t in weeks: text+='\n【確定週足・直近40週】\n'+weeks[t].tail(40).to_csv()
     text+='\n【価格取得診断】\n'+pd.DataFrame([row for row in log if row.get('ticker') in set(p.ticker)]).to_csv(index=False)
     if choice=='選択銘柄' and diag and diag[0]==dk: text+='\n【同一配信元の価格・分割診断】\n'+diag[1].to_csv()
@@ -286,4 +289,4 @@ if ref_current is not None:
 for ticker,d in data.items(): files['prices/'+ticker+'.csv']=csv(d,True)
 for ticker,w in weeks.items(): files['weekly/'+ticker+'.csv']=csv(w,True)
 for ticker,h in boxes.items(): files['boxes/'+ticker+'.csv']=csv(h,True)
-st.download_button('10 基本分析・価格履歴ZIP保存',pack(files),f'box2213_basic_{expected.date()}.zip')
+st.download_button('10 基本分析・価格履歴ZIP保存',pack(files),f'box2214_basic_{expected.date()}.zip')

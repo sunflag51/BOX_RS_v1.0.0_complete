@@ -1,1 +1,1 @@
-v2.1.9: 131 existing unittest tests passed (offline). All Python files compile. Watchlist checks: Japan 88 unique tickers, 17 sectors, 9 banks; US 59 unique tickers, 11 sectors. Live Streamlit, external price retrieval and iPhone not tested.
+v2.1.11: 137 unittest tests passed (offline; 131 existing + 6 new single-ETF tests). All Python files compile. Existing basic and independent research calculation modules unchanged byte-for-byte. Live Streamlit, external price retrieval and iPhone not tested (Streamlit/yfinance/calendar dependencies unavailable in this environment).

@@ -1,0 +1,61 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+*{box-sizing:border-box}body{margin:0;background:#fff;color:#16191f;font:14px -apple-system,BlinkMacSystemFont,sans-serif}main{border:1px solid #dce1e8;border-radius:10px;padding:9px;width:100%}nav,.legend{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0}button{font:inherit;background:white;color:#18202c;border:1px solid #cdd4de;border-radius:5px;min-height:36px;padding:4px 9px}nav button[aria-pressed=true]{background:#22334e;color:white}.legend button[aria-pressed=false]{opacity:.5;text-decoration:line-through}canvas{display:block;width:100%;height:350px;touch-action:pan-y}#ohlc,#values,#info{line-height:1.65;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}small{color:#495568}#ohlc{font-weight:bold}
+#modes button[aria-pressed=true]{background:#22334e;color:white}#summary{background:#f7f8fa;border:1px solid #dce1e8;border-radius:6px;padding:8px;line-height:1.55;margin:6px 0;overflow-wrap:anywhere}#shortStats{color:#874608}#fixedStats{color:#205e78}#summary strong{font-size:15px}button{min-height:40px}</style></head><body><main><b id="heading"></b><nav id="modes" aria-label="表示方法"></nav><div id="summary"><strong id="latest"></strong><div id="shortStats"></div><div id="fixedStats"></div><small id="help"></small></div><nav id="ranges" aria-label="表示期間"></nav><div id="ohlc" aria-live="polite"></div><canvas tabindex="0" aria-label="株価・出来高。タップまたは左右キーで足を選択"></canvas><div class="legend"></div><div id="info" aria-live="polite"></div><div id="values"></div><small id="note"></small></main><script>
+const {rows:bars,unit,weekly}=__DATA__;
+const $=s=>document.querySelector(s), canvas=$('canvas'),ctx=canvas.getContext('2d');
+const fmt=v=>Number.isFinite(v)?v.toLocaleString('ja-JP',{maximumFractionDigits:2,minimumFractionDigits:2}):'不明';
+const volume=v=>Number.isFinite(v)?v.toLocaleString('ja-JP',{maximumFractionDigits:0}):'不明';
+let count=10,picked=bars.length-1,showBox=false,showLine=false,showVol=true,focus=true;
+$('#heading').textContent='日足・初心者向けBOXチャート（'+unit+'）';
+$('#note').textContent='赤＝陽線、緑＝陰線。橙＝直近の高安参考レンジ（正式BOXではない）。水色＝基本固定BOX。紫破線＝参考床。足をタップすると当日の数値を表示。';
+function button(parent,label,action,color){const e=document.createElement('button');e.type='button';e.textContent=label;e.onclick=action;if(color)e.style.borderBottom='3px solid '+color;parent.append(e);return e;}
+const ranges=new Map();
+const modeButtons=[button($('#modes'),'① 足元を拡大',()=>setMode(true)),button($('#modes'),'② 大きな流れ',()=>setMode(false))];
+function setMode(v){focus=v;count=v?10:60;showBox=!v;showLine=!v;picked=bars.length-1;buildRanges();draw();}
+function buildRanges(){ranges.clear();$('#ranges').replaceChildren();for(const n of focus?[10,15,20,30]:[20,60,120,252])ranges.set(n,button($('#ranges'),n+'日',()=>{count=n;picked=bars.length-1;draw()}));}
+buildRanges();
+function rangeFor(n){if(bars.length<n)return null;const slice=bars.slice(-n),low=Math.min(...slice.map(b=>b.Low)),high=Math.max(...slice.map(b=>b.High));return {low,high,width:low>0?(high-low)/low*100:null,start:slice[0].date,end:slice.at(-1).date};}
+const pct=v=>Number.isFinite(v)?v.toFixed(2)+'%':'不明';
+function summarize(){const b=bars.at(-1),r=rangeFor(count);$('#latest').textContent=b.date+' 終値 '+fmt(b.Close)+' '+unit;
+ const widths=[10,15,20,30].map(n=>{const a=rangeFor(n);return n+'日 '+(a?pct(a.width):'不足')}).join(' ／ ');
+ $('#shortStats').textContent=focus?(r?'橙：直近'+count+'日 '+fmt(r.low)+'～'+fmt(r.high)+' '+unit+'（幅 '+pct(r.width)+'）｜上限まで '+pct((r.high/b.Close-1)*100)+'・下限まで '+pct((1-r.low/b.Close)*100):'橙：'+count+'営業日分のデータ不足'):'短期参考幅：'+widths;
+ const valid=b.box_id!==null&&Number.isFinite(b.top)&&Number.isFinite(b.bottom)&&b.bottom>0&&b.top>=b.bottom;
+ $('#fixedStats').textContent=valid?'水色：基本固定BOX '+fmt(b.bottom)+'～'+fmt(b.top)+' '+unit+'（幅 '+pct((b.top/b.bottom-1)*100)+'）｜'+b.status:'基本固定BOX：'+b.status+'（固定境界なし）';
+ $('#help').textContent=focus?'幅の比較：'+widths+'。短期の橙枠は最新日を含む高値・安値の範囲。突破判定ではありません。固定BOXは表示切替可・画面外の部分は省略。':'基本BOXの表示。①で短期を拡大できます。幅＝（上限－下限）÷下限。';
+ modeButtons.forEach((el,i)=>el.setAttribute('aria-pressed',i===(focus?0:1)));}
+
+const boxBtn=weekly?null:button($('.legend'),'固定BOX',()=>{showBox=!showBox;draw()},'#287897');
+const lineBtn=button($('.legend'),weekly?'30週線':'参考床',()=>{showLine=!showLine;draw()},weekly?'#2563eb':'#9333ea');
+const volBtn=button($('.legend'),'出来高',()=>{showVol=!showVol;draw()},'#68717d');
+const lineKey=weekly?'ma30':'floor',lineColor=weekly?'#2563eb':'#9333ea';
+function draw(){
+ const width=canvas.clientWidth,height=350,scale=window.devicePixelRatio||1;if(width<100)return;
+ canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);ctx.scale(scale,scale);
+ const start=Math.max(0,bars.length-count),rows=bars.slice(start);picked=Math.max(start,Math.min(picked,bars.length-1));
+ const samples=rows.flatMap(b=>[b.Low,b.High,...(!focus&&showLine?[b[lineKey]]:[]),...(!focus&&showBox&&b.box_id!==null?[b.top,b.bottom]:[])]).filter(Number.isFinite);
+ const lo=Math.min(...samples),hi=Math.max(...samples),pad=Math.max((hi-lo)*.07,Math.abs(hi)*.0002,.00001),min=lo-pad,max=hi+pad;
+ ctx.font='11px sans-serif';const axis=width-Math.max(55,ctx.measureText(fmt(max)).width+10),left=5,step=(axis-left)/rows.length,priceBottom=showVol?242:307;
+ const x=i=>left+(i+.5)*step,y=v=>12+(priceBottom-12)*(max-v)/(max-min);
+ function stroke(x1,y1,x2,y2,c){ctx.strokeStyle=c;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);ctx.lineWidth=1;
+ for(let i=0;i<=5;i++){const v=min+(max-min)*i/5;stroke(left,y(v),axis,y(v),'#e1e5eb');ctx.fillStyle='#242d38';ctx.fillText(fmt(v),axis+3,y(v)+4);}
+ ctx.save();ctx.beginPath();ctx.rect(left,8,axis-left,priceBottom-8);ctx.clip();
+ if(showBox&&!weekly){for(let i=0;i<rows.length;){const b=rows[i];if(b.box_id===null||b.top===null||b.bottom===null){i++;continue;}let j=i+1;while(j<rows.length&&rows[j].box_id===b.box_id&&rows[j].top===b.top&&rows[j].bottom===b.bottom)j++;const bx=left+i*step,bw=(j-i)*step,by=y(b.top),bh=y(b.bottom)-by;ctx.fillStyle='rgba(76,176,213,.19)';ctx.fillRect(bx,by,bw,bh);ctx.strokeStyle='#287897';ctx.strokeRect(bx,by,bw,bh);i=j;}}
+ if(focus){const r=rangeFor(count);if(r){ctx.fillStyle='rgba(236,153,52,.14)';ctx.fillRect(left,y(r.high),axis-left,y(r.low)-y(r.high));ctx.strokeStyle='#b56a15';ctx.setLineDash([5,3]);ctx.strokeRect(left,y(r.high),axis-left,y(r.low)-y(r.high));ctx.setLineDash([]);}}
+ ctx.restore();
+ const vol=Math.max(1,...rows.map(b=>b.Volume).filter(Number.isFinite));
+ rows.forEach((b,i)=>{const color=b.Close>=b.Open?'#c62e37':'#087e55',w=Math.max(1,step*.67);stroke(x(i),y(b.High),x(i),y(b.Low),color);ctx.fillStyle=color;ctx.fillRect(x(i)-w/2,Math.min(y(b.Open),y(b.Close)),w,Math.max(1,Math.abs(y(b.Open)-y(b.Close))));if(showVol&&Number.isFinite(b.Volume)){ctx.globalAlpha=.58;const h=54*b.Volume/vol;ctx.fillRect(x(i)-w/2,320-h,w,h);ctx.globalAlpha=1;}});
+ if(showLine){ctx.save();ctx.beginPath();ctx.rect(left,8,axis-left,priceBottom-8);ctx.clip();ctx.lineWidth=1.7;ctx.setLineDash(weekly?[]:[4,3]);for(let i=1;i<rows.length;i++)if(Number.isFinite(rows[i-1][lineKey])&&Number.isFinite(rows[i][lineKey]))stroke(x(i-1),y(rows[i-1][lineKey]),x(i),y(rows[i][lineKey]),lineColor);ctx.setLineDash([]);ctx.lineWidth=1;ctx.restore();}
+ if(showVol){ctx.fillStyle='#374151';ctx.fillText('出来高',left,260);}
+ if(showBox&&!weekly)rows.forEach((b,i)=>{const symbol=b.intra==='上下両方（順序不明）'?'?':b.intra==='上限超え'?'▲':b.intra==='下限割れ'?'▼':'';if(symbol){ctx.fillStyle='#165e7c';ctx.fillText(symbol,x(i)-5,Math.max(12,Math.min(priceBottom-1,y(b.Close)-8)));}});
+ ctx.fillStyle='#374151';for(const i of new Set([0,Math.floor(rows.length/2),rows.length-1]))ctx.fillText(rows[i].date.slice(5),Math.min(axis-32,Math.max(left,x(i)-15)),340);
+ summarize();const b=bars[picked],pos=x(picked-start);ctx.setLineDash([3,3]);stroke(pos,8,pos,showVol?320:priceBottom,'#505866');stroke(left,y(b.Close),axis,y(b.Close),'#68717d');ctx.setLineDash([]);
+ $('#ohlc').textContent=b.date+'　終値 '+fmt(b.Close)+' '+unit;
+ $('#values').textContent='始 '+fmt(b.Open)+'　高 '+fmt(b.High)+'　安 '+fmt(b.Low)+'　出来高 '+volume(b.Volume);
+ $('#info').textContent=weekly?b.status+'　30週線 '+fmt(b.ma30):b.status+(b.box_id!==null?'　天井 '+fmt(b.top)+' ／ 床 '+fmt(b.bottom):'')+(b.floor!==null?'　参考床 '+fmt(b.floor):'');
+ for(const [n,el] of ranges)el.setAttribute('aria-pressed',n===count);if(boxBtn)boxBtn.setAttribute('aria-pressed',showBox);lineBtn.setAttribute('aria-pressed',showLine);volBtn.setAttribute('aria-pressed',showVol);
+ const select=e=>{const i=Math.floor((e.clientX-canvas.getBoundingClientRect().left-left)/step);const next=start+Math.max(0,Math.min(rows.length-1,i));if(next!==picked){picked=next;draw();}};
+ canvas.onclick=select;canvas.onpointermove=e=>{if(e.pointerType==='mouse')select(e)};canvas.onkeydown=e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();picked=Math.max(start,Math.min(bars.length-1,picked+(e.key==='ArrowLeft'?-1:1)));draw();};
+}
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(draw).observe(canvas);else window.addEventListener('resize',draw);draw();
+</script></body></html>
